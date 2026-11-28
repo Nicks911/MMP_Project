@@ -1,5 +1,7 @@
 # mmp_project
 
+Sebastian (223117108) && Nicholas (223117099)
+
 A new Flutter project.
 
 ## Getting Started
