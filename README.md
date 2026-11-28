@@ -1,10 +1,18 @@
-# mmp_project
+# KotaKu Lapor
 
-Sebastian (223117108)
-Nicholas (223117099) 
-Irvin (223117088)
-Mickael (223117098)
+Flutter prototype for the **Warga** experience in the KotaKu Lapor design:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+- Browse, search, filter, sort, and map city reports.
+- Create a report with a photo, GPS or manually selected map point, category,
+  description, urgency, and anonymous-publication option.
+- View personal reports, their status, and report discussions; support and flag
+  reports, add comments, and submit a demo result appeal.
+- Review a demo profile, preferences, points, and badges.
+
+Run with `flutter run`; run widget tests with `flutter test`.
+
+The current app is a local demo: sample reports and interactions live only in
+memory and reset when the app restarts. Firebase authentication/Firestore,
+Cloudinary uploads, offline persistence and synchronization, Gemini AI,
+notifications, and real account statistics are not connected yet. OpenStreetMap
+tiles require an internet connection.

@@ -1,30 +1,42 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:mmp_project/main.dart';
+import 'package:mmp_project/app/kotaku_app.dart';
+import 'package:mmp_project/screens/report_detail_page.dart';
+import 'package:mmp_project/widgets/report_card.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('citizen can switch to their reports', (tester) async {
+    await tester.pumpWidget(const KotaKuApp());
+    await tester.pumpAndSettle();
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.byType(ReportCard), findsOneWidget);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    await tester.tap(find.byIcon(Icons.assignment_outlined));
+    await tester.pumpAndSettle();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Laporanku'), findsNWidgets(2));
+    expect(find.byType(ReportCard), findsOneWidget);
+  });
+
+  testWidgets('citizen can comment on a report', (tester) async {
+    await tester.pumpWidget(const KotaKuApp());
+    await tester.pumpAndSettle();
+
+    final reportCard = find.byType(ReportCard).first;
+    await tester.ensureVisible(reportCard);
+    await tester.tap(reportCard);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReportDetailPage), findsOneWidget);
+    final commentInput = find.byKey(const ValueKey('comment-input'));
+    await tester.ensureVisible(commentInput);
+    await tester.enterText(commentInput, 'Mohon segera ditangani.');
+    final sendComment = find.byTooltip('Kirim komentar');
+    await tester.ensureVisible(sendComment);
+    await tester.tap(sendComment);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mohon segera ditangani.'), findsOneWidget);
   });
 }

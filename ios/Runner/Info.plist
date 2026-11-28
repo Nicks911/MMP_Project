@@ -26,6 +26,12 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>KotaKu Lapor menggunakan kamera untuk mengambil foto kondisi fasilitas kota.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>KotaKu Lapor mengakses foto yang kamu pilih untuk melampirkan bukti laporan.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>KotaKu Lapor menggunakan lokasi saat aplikasi dipakai untuk menandai lokasi laporan.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
