@@ -134,7 +134,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                           report.isAnonymous
                               ? 'Warga Anonim'
                               : report.isMine
-                              ? 'Rina Pratama'
+                              ? widget.store.activeUserName
                               : 'Warga Kota',
                           style: const TextStyle(color: muted, fontSize: 12),
                         ),

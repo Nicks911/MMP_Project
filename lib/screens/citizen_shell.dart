@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../app/kotaku_app.dart';
+import '../models/app_user.dart';
 import '../models/city_report.dart';
 import '../state/citizen_store.dart';
 import '../widgets/report_card.dart';
@@ -11,9 +12,16 @@ import 'create_report_page.dart';
 import 'report_detail_page.dart';
 
 class CitizenShell extends StatefulWidget {
-  const CitizenShell({super.key, required this.store});
+  const CitizenShell({
+    super.key,
+    required this.store,
+    required this.user,
+    required this.onLogout,
+  });
 
   final CitizenStore store;
+  final AppUser user;
+  final VoidCallback onLogout;
 
   @override
   State<CitizenShell> createState() => _CitizenShellState();
@@ -23,26 +31,23 @@ class _CitizenShellState extends State<CitizenShell> {
   int _tab = 0;
 
   @override
-  void dispose() {
-    widget.store.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final titles = ['Beranda', 'Laporanku', 'Profil'];
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 20,
         title: _tab == 0
-            ? const Column(
+            ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Halo, Rina',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+                    'Halo, ${widget.user.firstName}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                    ),
                   ),
-                  Text(
+                  const Text(
                     'KotaKu Lapor · Bandung',
                     style: TextStyle(color: muted, fontSize: 11),
                   ),
@@ -85,7 +90,11 @@ class _CitizenShellState extends State<CitizenShell> {
         children: [
           _HomeTab(store: widget.store),
           _MyReportsTab(store: widget.store),
-          const _ProfileTab(),
+          _ProfileTab(
+            user: widget.user,
+            store: widget.store,
+            onLogout: widget.onLogout,
+          ),
         ],
       ),
       floatingActionButton: _tab == 0
@@ -604,7 +613,15 @@ class _MyReportsTabState extends State<_MyReportsTab> {
 }
 
 class _ProfileTab extends StatefulWidget {
-  const _ProfileTab();
+  const _ProfileTab({
+    required this.user,
+    required this.store,
+    required this.onLogout,
+  });
+
+  final AppUser user;
+  final CitizenStore store;
+  final VoidCallback onLogout;
 
   @override
   State<_ProfileTab> createState() => _ProfileTabState();
@@ -614,8 +631,35 @@ class _ProfileTabState extends State<_ProfileTab> {
   bool _shakeToReport = false;
   bool _anonymousByDefault = false;
 
+  Future<void> _confirmLogout() async {
+    final shouldLogout = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Keluar dari akun?'),
+        content: const Text(
+          'Anda akan kembali ke halaman login KotaKu Lapor.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldLogout == true) {
+      widget.onLogout();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final user = widget.user;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
       children: [
@@ -624,12 +668,12 @@ class _ProfileTabState extends State<_ProfileTab> {
             padding: const EdgeInsets.all(18),
             child: Row(
               children: [
-                const CircleAvatar(
+                CircleAvatar(
                   radius: 28,
-                  backgroundColor: Color(0xFFD8F1EB),
+                  backgroundColor: const Color(0xFFD8F1EB),
                   child: Text(
-                    'R',
-                    style: TextStyle(
+                    user.initials,
+                    style: const TextStyle(
                       color: teal,
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
@@ -637,22 +681,41 @@ class _ProfileTabState extends State<_ProfileTab> {
                   ),
                 ),
                 const SizedBox(width: 14),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Rina Pratama',
-                        style: TextStyle(
+                        user.name,
+                        style: const TextStyle(
                           color: ink,
                           fontSize: 17,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      SizedBox(height: 4),
+                      const SizedBox(height: 4),
                       Text(
-                        'rina@email.com',
-                        style: TextStyle(color: muted, fontSize: 13),
+                        user.email,
+                        style: const TextStyle(color: muted, fontSize: 13),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: teal.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          user.role.label,
+                          style: const TextStyle(
+                            color: teal,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -663,35 +726,38 @@ class _ProfileTabState extends State<_ProfileTab> {
           ),
         ),
         const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: _ProfileStat(
-                    label: 'Poin',
-                    value: '120',
-                    icon: Icons.stars_rounded,
+        ListenableBuilder(
+          listenable: widget.store,
+          builder: (context, _) => Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _ProfileStat(
+                      label: 'Poin',
+                      value: '${user.points}',
+                      icon: Icons.stars_rounded,
+                    ),
                   ),
-                ),
-                Container(width: 1, height: 44, color: border),
-                const Expanded(
-                  child: _ProfileStat(
-                    label: 'Laporan',
-                    value: '4',
-                    icon: Icons.assignment_turned_in_outlined,
+                  Container(width: 1, height: 44, color: border),
+                  Expanded(
+                    child: _ProfileStat(
+                      label: 'Laporan',
+                      value: '${widget.store.myReports.length}',
+                      icon: Icons.assignment_turned_in_outlined,
+                    ),
                   ),
-                ),
-                Container(width: 1, height: 44, color: border),
-                const Expanded(
-                  child: _ProfileStat(
-                    label: 'Lencana',
-                    value: '2',
-                    icon: Icons.workspace_premium_outlined,
+                  Container(width: 1, height: 44, color: border),
+                  Expanded(
+                    child: _ProfileStat(
+                      label: 'Lencana',
+                      value: '${user.badgesCount}',
+                      icon: Icons.workspace_premium_outlined,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -751,14 +817,20 @@ class _ProfileTabState extends State<_ProfileTab> {
               ),
               const Divider(height: 1, indent: 56),
               ListTile(
-                leading: const Icon(Icons.logout_rounded),
-                title: const Text('Keluar'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => _showInfo(
-                  context,
-                  'Mode demo',
-                  'Login dan pengelolaan akun belum diaktifkan.',
+                key: const ValueKey('citizen-logout-button'),
+                leading: const Icon(
+                  Icons.logout_rounded,
+                  color: Color(0xFFB91C1C),
                 ),
+                title: const Text(
+                  'Keluar',
+                  style: TextStyle(
+                    color: Color(0xFFB91C1C),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _confirmLogout,
               ),
             ],
           ),

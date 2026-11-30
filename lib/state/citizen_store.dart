@@ -4,9 +4,21 @@ import '../data/demo_reports.dart';
 import '../models/city_report.dart';
 
 class CitizenStore extends ChangeNotifier {
-  CitizenStore() : _reports = List.of(demoReports);
+  CitizenStore({String activeUserName = 'Rina Pratama'})
+    : _reports = List.of(demoReports) {
+    _activeUserName = activeUserName;
+  }
 
   final List<CityReport> _reports;
+  late String _activeUserName;
+
+  String get activeUserName => _activeUserName;
+
+  void setActiveUserName(String name) {
+    if (_activeUserName == name) return;
+    _activeUserName = name;
+    notifyListeners();
+  }
 
   List<CityReport> get reports => List.unmodifiable(_reports);
 
@@ -69,7 +81,7 @@ class CitizenStore extends ChangeNotifier {
       comments: [
         ...report.comments,
         ReportComment(
-          author: 'Rina',
+          author: _activeUserName.split(' ').first,
           message: message,
           createdAt: DateTime.now(),
         ),

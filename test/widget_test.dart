@@ -2,14 +2,62 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mmp_project/app/kotaku_app.dart';
+import 'package:mmp_project/screens/citizen_shell.dart';
+import 'package:mmp_project/screens/login_page.dart';
 import 'package:mmp_project/screens/report_detail_page.dart';
+import 'package:mmp_project/screens/role_dashboard_shell.dart';
+import 'package:mmp_project/state/auth_store.dart';
 import 'package:mmp_project/widgets/report_card.dart';
 
+Future<void> _loginWithCredentials(
+  WidgetTester tester, {
+  required String email,
+  required String password,
+}) async {
+  await tester.enterText(find.byKey(const ValueKey('login-email-input')), email);
+  await tester.enterText(
+    find.byKey(const ValueKey('login-password-input')),
+    password,
+  );
+  final submitButton = find.byKey(const ValueKey('login-submit-button'));
+  await tester.ensureVisible(submitButton);
+  await tester.tap(submitButton);
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('citizen can switch to their reports', (tester) async {
-    await tester.pumpWidget(const KotaKuApp());
+  testWidgets('app opens login page with temporary role credentials before dashboard', (
+    tester,
+  ) async {
+    final authStore = AuthStore(hashIterations: 100);
+    await tester.pumpWidget(KotaKuApp(authStore: authStore));
     await tester.pumpAndSettle();
 
+    expect(find.byType(LoginPage), findsOneWidget);
+    expect(find.byType(CitizenShell), findsNothing);
+    expect(find.byKey(const ValueKey('demo-credentials-card')), findsOneWidget);
+    expect(find.text('warga@kotaku.id'), findsOneWidget);
+    expect(find.text('operator@kotaku.id'), findsOneWidget);
+    expect(find.text('petugas@kotaku.id'), findsOneWidget);
+    expect(find.text('admin@kotaku.id'), findsOneWidget);
+    authStore.dispose();
+  });
+
+  testWidgets('citizen logs in, switches to their reports, and can log out', (
+    tester,
+  ) async {
+    final authStore = AuthStore(hashIterations: 100);
+    await tester.pumpWidget(KotaKuApp(authStore: authStore));
+    await tester.pumpAndSettle();
+
+    await _loginWithCredentials(
+      tester,
+      email: 'warga@kotaku.id',
+      password: 'Warga#2026',
+    );
+
+    expect(find.byType(CitizenShell), findsOneWidget);
+    expect(find.text('Halo, Rina'), findsOneWidget);
     expect(find.byType(ReportCard), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.assignment_outlined));
@@ -17,11 +65,32 @@ void main() {
 
     expect(find.text('Laporanku'), findsNWidgets(2));
     expect(find.byType(ReportCard), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.person_outline_rounded));
+    await tester.pumpAndSettle();
+
+    final logoutTile = find.byKey(const ValueKey('citizen-logout-button'));
+    await tester.scrollUntilVisible(logoutTile, 200);
+    await tester.tap(logoutTile);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Keluar').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LoginPage), findsOneWidget);
+    authStore.dispose();
   });
 
-  testWidgets('citizen can comment on a report', (tester) async {
-    await tester.pumpWidget(const KotaKuApp());
+  testWidgets('citizen can comment on a report after logging in', (tester) async {
+    final authStore = AuthStore(hashIterations: 100);
+    await tester.pumpWidget(KotaKuApp(authStore: authStore));
     await tester.pumpAndSettle();
+
+    await _loginWithCredentials(
+      tester,
+      email: 'warga@kotaku.id',
+      password: 'Warga#2026',
+    );
 
     final reportCard = find.byType(ReportCard).first;
     await tester.ensureVisible(reportCard);
@@ -38,5 +107,78 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Mohon segera ditangani.'), findsOneWidget);
+    authStore.dispose();
+  });
+
+  testWidgets('operator, petugas, and admin route to role dashboards', (
+    tester,
+  ) async {
+    final roleCases = <(String, String, String)>[
+      ('operator@kotaku.id', 'Operator#2026', 'Dashboard Operator · KotaKu Lapor'),
+      ('petugas@kotaku.id', 'Petugas#2026', 'Dashboard Petugas · KotaKu Lapor'),
+      ('admin@kotaku.id', 'Admin#2026', 'Dashboard Admin · KotaKu Lapor'),
+    ];
+
+    final authStore = AuthStore(hashIterations: 100);
+    await tester.pumpWidget(KotaKuApp(authStore: authStore));
+    await tester.pumpAndSettle();
+
+    for (final (email, password, expectedSubtitle) in roleCases) {
+      await _loginWithCredentials(tester, email: email, password: password);
+
+      expect(find.byType(RoleDashboardShell), findsOneWidget);
+      expect(find.text(expectedSubtitle), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('role-logout-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keluar').last);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPage), findsOneWidget);
+    }
+    authStore.dispose();
+  });
+
+  testWidgets('suspended account is blocked with error banner on login page', (
+    tester,
+  ) async {
+    final authStore = AuthStore(hashIterations: 100);
+    await tester.pumpWidget(KotaKuApp(authStore: authStore));
+    await tester.pumpAndSettle();
+
+    await _loginWithCredentials(
+      tester,
+      email: 'suspended@kotaku.id',
+      password: 'Warga#2026',
+    );
+
+    expect(find.byType(LoginPage), findsOneWidget);
+    expect(find.byKey(const ValueKey('auth-error-banner')), findsOneWidget);
+    authStore.dispose();
+  });
+
+  testWidgets('login page renders without overflow on 320dp screen and 2.0x text scale', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final authStore = AuthStore(hashIterations: 100);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(320, 640),
+          textScaler: TextScaler.linear(2.0),
+        ),
+        child: KotaKuApp(authStore: authStore),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(LoginPage), findsOneWidget);
+    authStore.dispose();
   });
 }
