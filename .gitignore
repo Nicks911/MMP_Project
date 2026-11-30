@@ -3,7 +3,11 @@
 *.log
 *.pyc
 *.swp
+*.swo
 .DS_Store
+Thumbs.db
+Desktop.ini
+~$*
 .atom/
 .build/
 .buildlog/
@@ -27,7 +31,9 @@ migrate_working_dir/
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+.flutter-plugins
 .flutter-plugins-dependencies
+.packages
 .pub-cache/
 .pub/
 /build/
@@ -39,10 +45,27 @@ app.*.symbols
 # Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
+# Android / Gradle / Build artifacts
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/build/
+/android/app/build/
+**/.gradle/
+**/.kotlin/
+*.hprof
+*.apk
+*.aab
+*.ipa
+
+# Environment & signing secrets
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
 
 # Widget Preview related
 .widget_preview/
