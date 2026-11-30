@@ -362,6 +362,24 @@ class _LoginPageState extends State<LoginPage> {
                                       : 'Masuk',
                                 ),
                               ),
+                              const SizedBox(height: 12),
+                              GoogleAuthSection(
+                                buttonKey: const ValueKey(
+                                  'login-google-button',
+                                ),
+                                label: 'Masuk dengan Google',
+                                onPressed: isLockedOut
+                                    ? null
+                                    : () => ScaffoldMessenger.of(context)
+                                        .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Masuk dengan Google belum '
+                                              'diaktifkan.',
+                                            ),
+                                          ),
+                                        ),
+                              ),
                               const SizedBox(height: 8),
                               Wrap(
                                 alignment: WrapAlignment.center,
