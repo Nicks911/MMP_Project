@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/kotaku_app.dart';
 import '../models/city_report.dart';
+import 'report_status_style.dart';
 
 class ReportCard extends StatelessWidget {
   const ReportCard({
@@ -217,12 +218,7 @@ class _StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = switch (status) {
-      ReportStatus.reported => const Color(0xFF64748B),
-      ReportStatus.inProgress => const Color(0xFFF59E0B),
-      ReportStatus.done => const Color(0xFF16A34A),
-      ReportStatus.cannotResolve => const Color(0xFFDC2626),
-    };
+    final color = status.color;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(

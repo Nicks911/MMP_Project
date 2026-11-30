@@ -6,6 +6,7 @@ import '../models/city_report.dart';
 import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
 import '../widgets/report_card.dart';
+import 'operator_map_tab.dart';
 import 'report_detail_page.dart';
 
 class RoleDashboardShell extends StatefulWidget {
@@ -29,11 +30,15 @@ class RoleDashboardShell extends StatefulWidget {
 class _RoleDashboardShellState extends State<RoleDashboardShell> {
   int _tab = 0;
 
+  /// Tabs opened at least once. Heavy tabs (the map) are only built after the
+  /// first visit so OSM tiles are not requested until the user needs them.
+  final Set<int> _visitedTabs = {0};
+
   @override
   Widget build(BuildContext context) {
     final destinations = _destinationsForRole(widget.user.role);
-    final pages = _pagesForRole(widget.user.role);
     final safeIndex = _tab.clamp(0, destinations.length - 1);
+    final pages = _pagesForRole(widget.user.role);
 
     return Scaffold(
       appBar: AppBar(
@@ -87,7 +92,10 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
       body: IndexedStack(index: safeIndex, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: safeIndex,
-        onDestinationSelected: (index) => setState(() => _tab = index),
+        onDestinationSelected: (index) => setState(() {
+          _tab = index;
+          _visitedTabs.add(index);
+        }),
         destinations: destinations,
       ),
     );
@@ -100,6 +108,11 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
           icon: Icon(Icons.dashboard_outlined),
           selectedIcon: Icon(Icons.dashboard_rounded),
           label: 'Pantau',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.map_outlined),
+          selectedIcon: Icon(Icons.map_rounded),
+          label: 'Peta',
         ),
         NavigationDestination(
           icon: Icon(Icons.assignment_ind_outlined),
@@ -177,6 +190,9 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
           store: widget.reportStore,
           accentColor: role.color,
         ),
+        _visitedTabs.contains(1)
+            ? OperatorMapTab(store: widget.reportStore)
+            : const SizedBox.shrink(),
         _StatusFilteredReportsTab(
           title: 'Antrean Penugasan Petugas',
           subtitle:
