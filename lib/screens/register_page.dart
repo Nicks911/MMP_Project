@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../app/kotaku_app.dart';
+import '../app/design_tokens.dart';
 import '../security/password_hasher.dart';
 import '../state/auth_store.dart';
 import '../widgets/auth_widgets.dart';
@@ -55,7 +55,6 @@ class _RegisterPageState extends State<RegisterPage> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     setState(() => _submitting = true);
-    // Let the loading state render before the (CPU-bound) password hashing.
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
 
@@ -70,16 +69,10 @@ class _RegisterPageState extends State<RegisterPage> {
       _passwordController.clear();
       _confirmPasswordController.clear();
       final messenger = ScaffoldMessenger.of(context);
-      // AuthStore now holds the new session, so the app root already shows the
-      // Warga dashboard underneath this page.
       Navigator.of(context).pop();
       messenger.showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            'Selamat datang, ${result.user!.firstName}! '
-            'Akun Warga berhasil dibuat.',
-          ),
+        const SnackBar(
+          content: Text('Akun Warga berhasil dibuat.'),
         ),
       );
       return;
@@ -93,30 +86,31 @@ class _RegisterPageState extends State<RegisterPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      appBar: AppBar(
-        title: const Text(
-          'Daftar Akun Warga',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-        ),
-      ),
+      appBar: AppBar(title: const Text('Daftar Akun')),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+            padding: const EdgeInsets.fromLTRB(
+              KotaKuLayout.screenPaddingX,
+              20,
+              KotaKuLayout.screenPaddingX,
+              32,
+            ),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
+              constraints: const BoxConstraints(maxWidth: 440),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const AuthBrandHeader(
-                    subtitle: 'Buat akun untuk mulai melaporkan masalah kota.',
+                    subtitle: 'Buat akun Warga untuk mengirim dan memantau laporan.',
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: KotaKuLayout.sectionGap),
                   Card(
                     child: Padding(
-                      padding: const EdgeInsets.all(20),
+                      padding: const EdgeInsets.all(16),
                       child: AutofillGroup(
                         child: Form(
                           key: _formKey,
@@ -141,7 +135,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                 ),
                                 validator: AuthValidator.validateName,
                               ),
-                              const SizedBox(height: 14),
+                              const SizedBox(height: 12),
                               TextFormField(
                                 key: const ValueKey('register-email-input'),
                                 controller: _emailController,
@@ -160,7 +154,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                 ),
                                 validator: AuthValidator.validateEmail,
                               ),
-                              const SizedBox(height: 14),
+                              const SizedBox(height: 12),
                               TextFormField(
                                 key: const ValueKey('register-password-input'),
                                 controller: _passwordController,
@@ -208,7 +202,7 @@ class _RegisterPageState extends State<RegisterPage> {
                               PasswordStrengthMeter(
                                 password: _passwordController.text,
                               ),
-                              const SizedBox(height: 14),
+                              const SizedBox(height: 12),
                               TextFormField(
                                 key: const ValueKey(
                                   'register-confirm-password-input',
@@ -255,52 +249,36 @@ class _RegisterPageState extends State<RegisterPage> {
                                 },
                               ),
                               if (_errorMessage != null) ...[
-                                const SizedBox(height: 14),
+                                const SizedBox(height: 12),
                                 AuthStatusBanner.error(
                                   key: const ValueKey('register-error-banner'),
                                   message: _errorMessage!,
                                 ),
                               ],
-                              const SizedBox(height: 18),
-                              FilledButton.icon(
+                              const SizedBox(height: 16),
+                              FilledButton(
                                 key: const ValueKey('register-submit-button'),
                                 onPressed: _submitting ? null : _submit,
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 15,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                                icon: _submitting
-                                    ? const SizedBox(
+                                child: _submitting
+                                    ? SizedBox(
                                         width: 18,
                                         height: 18,
                                         child: CircularProgressIndicator(
                                           strokeWidth: 2,
-                                          color: Colors.white,
+                                          color: c.onPrimary,
                                         ),
                                       )
-                                    : const Icon(Icons.how_to_reg_rounded),
-                                label: Text(
-                                  _submitting
-                                      ? 'Membuat akun...'
-                                      : 'Daftar sebagai Warga',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
+                                    : const Text('Daftar sebagai Warga'),
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 8),
                               Wrap(
                                 alignment: WrapAlignment.center,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  const Text(
+                                  Text(
                                     'Sudah punya akun?',
                                     style: TextStyle(
-                                      color: muted,
+                                      color: c.textSecondary,
                                       fontSize: 13,
                                     ),
                                   ),

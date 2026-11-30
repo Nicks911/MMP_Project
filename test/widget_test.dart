@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mmp_project/app/kotaku_app.dart';
 import 'package:mmp_project/screens/citizen_shell.dart';
 import 'package:mmp_project/screens/login_page.dart';
-import 'package:mmp_project/screens/register_page.dart';
 import 'package:mmp_project/screens/report_detail_page.dart';
 import 'package:mmp_project/screens/role_dashboard_shell.dart';
 import 'package:mmp_project/state/auth_store.dart';
@@ -58,16 +57,30 @@ void main() {
     );
 
     expect(find.byType(CitizenShell), findsOneWidget);
-    expect(find.text('Halo, Rina'), findsOneWidget);
-    expect(find.byType(ReportCard), findsOneWidget);
+    expect(find.text('KotaKu Lapor'), findsOneWidget);
+    expect(find.byType(ReportCard), findsAtLeastNWidgets(1));
+    expect(find.text('Beranda'), findsOneWidget);
+    expect(find.text('Peta'), findsOneWidget);
+    expect(find.text('Asisten'), findsOneWidget);
+    expect(find.text('Profil'), findsOneWidget);
+    expect(find.byKey(const ValueKey('create-report')), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.assignment_outlined));
+    await tester.tap(find.byKey(const ValueKey('citizen-nav-assistant')));
+    await tester.pumpAndSettle();
+    expect(find.text('Asisten Kota'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('citizen-nav-profile')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Laporanku'), findsNWidgets(2));
+    final myReportsTile = find.byKey(const ValueKey('citizen-my-reports-button'));
+    await tester.ensureVisible(myReportsTile);
+    await tester.tap(myReportsTile);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Laporanku'), findsOneWidget);
     expect(find.byType(ReportCard), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.person_outline_rounded));
+    await tester.pageBack();
     await tester.pumpAndSettle();
 
     final logoutTile = find.byKey(const ValueKey('citizen-logout-button'));
@@ -114,21 +127,39 @@ void main() {
   testWidgets('operator, petugas, and admin route to role dashboards', (
     tester,
   ) async {
-    final roleCases = <(String, String, String)>[
-      ('operator@kotaku.id', 'Operator#2026', 'Dashboard Operator · KotaKu Lapor'),
-      ('petugas@kotaku.id', 'Petugas#2026', 'Dashboard Petugas · KotaKu Lapor'),
-      ('admin@kotaku.id', 'Admin#2026', 'Dashboard Admin · KotaKu Lapor'),
+    final roleCases = <(String, String, String, String)>[
+      (
+        'operator@kotaku.id',
+        'Operator#2026',
+        'Dashboard Operator · KotaKu Lapor',
+        'Antrean Penugasan',
+      ),
+      (
+        'petugas@kotaku.id',
+        'Petugas#2026',
+        'Dashboard Petugas · KotaKu Lapor',
+        'Tugas Saya',
+      ),
+      (
+        'admin@kotaku.id',
+        'Admin#2026',
+        'Dashboard Admin · KotaKu Lapor',
+        'Moderasi Konten',
+      ),
     ];
 
     final authStore = AuthStore(hashIterations: 100);
     await tester.pumpWidget(KotaKuApp(authStore: authStore));
     await tester.pumpAndSettle();
 
-    for (final (email, password, expectedSubtitle) in roleCases) {
+    for (final (email, password, expectedSubtitle, centerTitle) in roleCases) {
       await _loginWithCredentials(tester, email: email, password: password);
 
       expect(find.byType(RoleDashboardShell), findsOneWidget);
       expect(find.text(expectedSubtitle), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('role-center-action')));
+      await tester.pumpAndSettle();
+      expect(find.text(centerTitle), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('role-logout-button')));
       await tester.pumpAndSettle();

@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-import '../app/kotaku_app.dart';
+import '../app/design_tokens.dart';
 import '../models/city_report.dart';
 import '../state/citizen_store.dart';
+import '../widgets/empty_state_view.dart';
+import '../widgets/report_status_style.dart';
 
 class ReportDetailPage extends StatefulWidget {
   const ReportDetailPage({
@@ -31,6 +33,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
     return AnimatedBuilder(
       animation: widget.store,
       builder: (context, _) {
@@ -39,16 +42,21 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
         );
         if (matches.isEmpty) {
           return Scaffold(
-            appBar: AppBar(),
-            body: const Center(child: Text('Laporan tidak ditemukan.')),
+            appBar: AppBar(title: const Text('Detail Laporan')),
+            body: const EmptyStateView(
+              icon: Icons.description_outlined,
+              title: 'Laporan tidak ditemukan',
+              message: 'Laporan mungkin telah dihapus atau tidak tersedia.',
+            ),
           );
         }
         final report = matches.first;
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Detail laporan'),
+            title: const Text('Detail Laporan'),
             actions: [
               PopupMenuButton<String>(
+                tooltip: 'Opsi lainnya',
                 onSelected: (action) => _handleMenuAction(action, report),
                 itemBuilder: (context) => [
                   const PopupMenuItem(
@@ -62,12 +70,18 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                   if (report.isMine &&
                       report.status == ReportStatus.reported &&
                       report.comments.isEmpty)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'delete',
                       child: ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.delete_outline_rounded),
-                        title: Text('Hapus laporan'),
+                        leading: Icon(
+                          Icons.delete_outline_rounded,
+                          color: c.danger,
+                        ),
+                        title: Text(
+                          'Hapus laporan',
+                          style: TextStyle(color: c.danger),
+                        ),
                       ),
                     ),
                   if (report.status == ReportStatus.done ||
@@ -92,167 +106,248 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
               ),
             ],
           ),
-          body: ListView(
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [
-              _ReportPhoto(report: report),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        _CategoryTag(report.category),
-                        _StatusTag(report.status),
-                        if (report.isPinned) const _PinnedTag(),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      report.title,
-                      style: const TextStyle(
-                        color: ink,
-                        fontSize: 22,
-                        height: 1.25,
-                        fontWeight: FontWeight.w800,
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 28),
+              children: [
+                _ReportPhoto(report: report),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          StatusBadge(status: report.status),
+                          CategoryBadge(category: report.category),
+                          _SeverityBadge(severity: report.severity),
+                          if (report.isPinned) const PinnedBadge(),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.person_outline_rounded,
-                          color: muted,
-                          size: 17,
+                      const SizedBox(height: 12),
+                      Text(
+                        report.title,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 20,
+                          height: 1.3,
+                          fontWeight: FontWeight.w600,
                         ),
-                        const SizedBox(width: 5),
-                        Text(
-                          report.isAnonymous
-                              ? 'Warga Anonim'
-                              : report.isMine
-                              ? widget.store.activeUserName
-                              : 'Warga Kota',
-                          style: const TextStyle(color: muted, fontSize: 12),
-                        ),
-                        const SizedBox(width: 10),
-                        const Icon(
-                          Icons.access_time_rounded,
-                          color: muted,
-                          size: 15,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          _dateLabel(report.createdAt),
-                          style: const TextStyle(color: muted, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    _SeverityIndicator(severity: report.severity),
-                    const SizedBox(height: 18),
-                    Text(
-                      report.description,
-                      style: const TextStyle(
-                        color: ink,
-                        fontSize: 14,
-                        height: 1.55,
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    _LocationCard(address: report.address),
-                    const SizedBox(height: 18),
-                    if (report.status != ReportStatus.reported)
-                      _Timeline(status: report.status),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: report.isMine
-                                ? null
-                                : () => widget.store.toggleUpvote(report.id),
-                            icon: Icon(
-                              report.isUpvoted
-                                  ? Icons.thumb_up_alt_rounded
-                                  : Icons.thumb_up_alt_outlined,
-                              size: 18,
-                            ),
-                            label: Text('Dukung  ${report.votes}'),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.person_outline_rounded,
+                                color: c.textMuted,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                report.isAnonymous
+                                    ? 'Warga Anonim'
+                                    : report.isMine
+                                    ? widget.store.activeUserName
+                                    : 'Warga Kota',
+                                style: TextStyle(
+                                  color: c.textMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
                           ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.access_time_rounded,
+                                color: c.textMuted,
+                                size: 15,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _dateLabel(report.createdAt),
+                                style: TextStyle(
+                                  color: c.textMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        report.description,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 14,
+                          height: 1.5,
                         ),
-                        const SizedBox(width: 10),
-                        OutlinedButton.icon(
-                          onPressed: () => _showFlagDialog(report),
-                          icon: const Icon(Icons.flag_outlined, size: 18),
-                          label: const Text('Flag'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 22),
-                    Row(
-                      children: [
-                        Text(
-                          'Diskusi',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          '${report.comments.length}',
-                          style: const TextStyle(color: muted),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    if (report.comments.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 14),
-                        child: Text(
-                          'Belum ada komentar. Mulai diskusi dengan sopan.',
-                          style: TextStyle(color: muted),
-                        ),
-                      )
-                    else
-                      ...report.comments.map(_CommentTile.new),
-                    const SizedBox(height: 10),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('comment-input'),
-                            controller: _commentController,
-                            minLines: 1,
-                            maxLines: 3,
-                            maxLength: 300,
-                            textCapitalization: TextCapitalization.sentences,
-                            decoration: const InputDecoration(
-                              hintText: 'Tulis komentar...',
-                              counterText: '',
+                      ),
+                      const SizedBox(height: 16),
+                      _LocationCard(
+                        address: report.address,
+                        latitude: report.latitude,
+                        longitude: report.longitude,
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: report.isMine
+                                  ? null
+                                  : () => widget.store.toggleUpvote(report.id),
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: report.isUpvoted
+                                    ? c.primarySoft
+                                    : c.surface,
+                                foregroundColor: report.isUpvoted
+                                    ? c.primary
+                                    : c.textPrimary,
+                                side: BorderSide(
+                                  color: report.isUpvoted
+                                      ? c.primary
+                                      : c.border,
+                                ),
+                              ),
+                              icon: Icon(
+                                report.isUpvoted
+                                    ? Icons.thumb_up_alt_rounded
+                                    : Icons.thumb_up_alt_outlined,
+                                size: 18,
+                              ),
+                              label: Text('Dukung (${report.votes})'),
                             ),
                           ),
+                          const SizedBox(width: 10),
+                          OutlinedButton.icon(
+                            onPressed: () => _showFlagDialog(report),
+                            icon: const Icon(Icons.flag_outlined, size: 18),
+                            label: const Text('Flag'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: KotaKuLayout.sectionGap),
+                      _ReportTimeline(
+                        status: report.status,
+                        createdAt: report.createdAt,
+                      ),
+                      const SizedBox(height: KotaKuLayout.sectionGap),
+                      Row(
+                        children: [
+                          Text(
+                            'Komentar',
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.surfaceSubtle,
+                              borderRadius: BorderRadius.circular(
+                                KotaKuLayout.radiusChip,
+                              ),
+                            ),
+                            child: Text(
+                              '${report.comments.length}',
+                              style: TextStyle(
+                                color: c.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (report.comments.isEmpty)
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Text(
+                              'Belum ada komentar pada laporan ini.',
+                              style: TextStyle(
+                                color: c.textMuted,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        Card(
+                          child: Column(
+                            children: [
+                              for (var i = 0; i < report.comments.length; i++) ...[
+                                _CommentTile(report.comments[i]),
+                                if (i < report.comments.length - 1)
+                                  const Divider(height: 1, indent: 56),
+                              ],
+                            ],
+                          ),
                         ),
-                        const SizedBox(width: 8),
-                        IconButton.filled(
-                          tooltip: 'Kirim komentar',
-                          onPressed: _sendComment,
-                          icon: const Icon(Icons.send_rounded),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Jaga diskusi tetap relevan dan saling menghormati.',
-                      style: TextStyle(color: muted, fontSize: 11),
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const ValueKey('comment-input'),
+                              controller: _commentController,
+                              minLines: 1,
+                              maxLines: 3,
+                              maxLength: 300,
+                              textCapitalization: TextCapitalization.sentences,
+                              decoration: const InputDecoration(
+                                hintText: 'Tulis komentar...',
+                                counterText: '',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 48,
+                            width: 48,
+                            child: IconButton.filled(
+                              tooltip: 'Kirim komentar',
+                              style: IconButton.styleFrom(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    KotaKuLayout.radiusButton,
+                                  ),
+                                ),
+                              ),
+                              onPressed: _sendComment,
+                              icon: const Icon(Icons.send_rounded, size: 20),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -281,8 +376,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
           builder: (context) => AlertDialog(
             title: const Text('Hapus laporan?'),
             content: const Text(
-              'Laporan ini masih berstatus Dilaporkan dan belum memiliki '
-              'komentar warga lain.',
+              'Laporan masih berstatus Dilaporkan dan belum memiliki komentar.',
             ),
             actions: [
               TextButton(
@@ -303,7 +397,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
       case 'appeal':
         await _showAppealDialog();
       case 'share':
-        _showMessage('Berbagi laporan tersedia setelah integrasi aplikasi.');
+        _showMessage('Fitur berbagi tersedia setelah integrasi aplikasi.');
     }
   }
 
@@ -313,7 +407,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Laporkan konten'),
+          title: const Text('Laporkan Konten'),
           content: DropdownButtonFormField<String>(
             initialValue: reason,
             decoration: const InputDecoration(labelText: 'Alasan'),
@@ -350,7 +444,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
     final sent = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Sanggah hasil'),
+        title: const Text('Sanggah Hasil'),
         content: TextField(
           controller: controller,
           minLines: 2,
@@ -368,20 +462,20 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
           FilledButton(
             onPressed: () =>
                 Navigator.pop(context, controller.text.trim().isNotEmpty),
-            child: const Text('Kirim sanggahan'),
+            child: const Text('Kirim'),
           ),
         ],
       ),
     );
     controller.dispose();
     if (sent == true && mounted) {
-      _showMessage('Sanggahan masuk ke antrean demo.');
+      _showMessage('Sanggahan dicatat pada mode demo.');
     }
   }
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      SnackBar(content: Text(message)),
     );
   }
 }
@@ -393,197 +487,258 @@ class _ReportPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (report.photoPath != null) {
-      return Image.file(
-        File(report.photoPath!),
-        width: double.infinity,
-        height: 250,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _placeholder(),
-      );
-    }
-    return _placeholder();
+    final c = KotaKuColors.of(context);
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: report.photoPath != null
+          ? Image.file(
+              File(report.photoPath!),
+              width: double.infinity,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => _placeholder(c),
+            )
+          : _placeholder(c),
+    );
   }
 
-  Widget _placeholder() {
+  Widget _placeholder(KotaKuColors c) {
     return Container(
-      height: 220,
-      color: const Color(0xFFE4F1EE),
-      child: const Center(
-        child: Icon(Icons.photo_outlined, color: teal, size: 60),
-      ),
-    );
-  }
-}
-
-class _CategoryTag extends StatelessWidget {
-  const _CategoryTag(this.category);
-
-  final String category;
-
-  @override
-  Widget build(BuildContext context) => Chip(
-    label: Text(category),
-    labelStyle: const TextStyle(color: teal, fontSize: 11),
-    backgroundColor: const Color(0xFFE8F4F2),
-    side: BorderSide.none,
-    visualDensity: VisualDensity.compact,
-  );
-}
-
-class _StatusTag extends StatelessWidget {
-  const _StatusTag(this.status);
-
-  final ReportStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = switch (status) {
-      ReportStatus.reported => const Color(0xFF64748B),
-      ReportStatus.inProgress => const Color(0xFFF59E0B),
-      ReportStatus.done => const Color(0xFF16A34A),
-      ReportStatus.cannotResolve => const Color(0xFFDC2626),
-    };
-    return Chip(
-      avatar: Icon(Icons.circle, size: 8, color: color),
-      label: Text(status.label),
-      labelStyle: TextStyle(color: color, fontSize: 11),
-      backgroundColor: color.withValues(alpha: 0.1),
-      side: BorderSide.none,
-      visualDensity: VisualDensity.compact,
-    );
-  }
-}
-
-class _PinnedTag extends StatelessWidget {
-  const _PinnedTag();
-
-  @override
-  Widget build(BuildContext context) => const Chip(
-    avatar: Icon(Icons.push_pin_rounded, size: 13, color: Color(0xFF9A6700)),
-    label: Text('Darurat'),
-    labelStyle: TextStyle(color: Color(0xFF805500), fontSize: 11),
-    backgroundColor: Color(0xFFFFF3D6),
-    side: BorderSide.none,
-    visualDensity: VisualDensity.compact,
-  );
-}
-
-class _SeverityIndicator extends StatelessWidget {
-  const _SeverityIndicator({required this.severity});
-
-  final int severity;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const Text('Urgensi', style: TextStyle(color: muted, fontSize: 12)),
-        const SizedBox(width: 10),
-        for (var index = 1; index <= 5; index++)
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: Icon(
-              Icons.circle,
-              size: 11,
-              color: index <= severity ? _severityColor(severity) : border,
-            ),
-          ),
-        Text('$severity/5', style: const TextStyle(color: muted, fontSize: 12)),
-      ],
-    );
-  }
-}
-
-class _LocationCard extends StatelessWidget {
-  const _LocationCard({required this.address});
-
-  final String address;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFF1F6F5),
-        borderRadius: BorderRadius.circular(14),
+        color: c.surfaceSubtle,
+        border: Border(bottom: BorderSide(color: c.border, width: 1)),
       ),
-      child: Row(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.location_on_outlined, color: teal),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Lokasi laporan',
-                  style: TextStyle(color: muted, fontSize: 11),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  address,
-                  style: const TextStyle(
-                    color: ink,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+          Icon(
+            reportCategoryIcon(report.category),
+            color: c.primary,
+            size: 40,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            report.category,
+            style: TextStyle(
+              color: c.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
             ),
           ),
-          const Icon(Icons.map_outlined, color: teal),
         ],
       ),
     );
   }
 }
 
-class _Timeline extends StatelessWidget {
-  const _Timeline({required this.status});
+class _SeverityBadge extends StatelessWidget {
+  const _SeverityBadge({required this.severity});
 
-  final ReportStatus status;
+  final int severity;
 
   @override
   Widget build(BuildContext context) {
-    final stages = [
-      ('Dilaporkan', true),
-      ('Diproses', status != ReportStatus.reported),
+    final c = KotaKuColors.of(context);
+    final fg = _severityColor(severity);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: c.surfaceSubtle,
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.priority_high_rounded, size: 14, color: fg),
+          const SizedBox(width: 3),
+          Text(
+            'Keparahan $severity/5',
+            style: TextStyle(
+              color: c.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LocationCard extends StatelessWidget {
+  const _LocationCard({
+    required this.address,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  final String address;
+  final double latitude;
+  final double longitude;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: c.primarySoft,
+                borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+              ),
+              child: Icon(
+                Icons.location_on_outlined,
+                color: c.primary,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Lokasi Laporan',
+                    style: TextStyle(color: c.textMuted, fontSize: 12),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    address,
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}',
+                    style: TextStyle(
+                      color: c.textMuted,
+                      fontSize: 12,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Vertical timeline with 2 px connecting line on the left (`design.md` Section 5).
+class _ReportTimeline extends StatelessWidget {
+  const _ReportTimeline({required this.status, required this.createdAt});
+
+  final ReportStatus status;
+  final DateTime createdAt;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    final stages = <(String, String, bool)>[
+      ('Dilaporkan', 'Warga mengirim laporan · ${_dateLabel(createdAt)}', true),
+      (
+        'Diproses',
+        status == ReportStatus.reported
+            ? 'Menunggu penugasan Operator'
+            : 'Ditugaskan oleh Operator ke Petugas lapangan',
+        status != ReportStatus.reported,
+      ),
       if (status == ReportStatus.done || status == ReportStatus.cannotResolve)
-        (status.label, true),
+        (
+          status.label,
+          'Diverifikasi oleh Operator',
+          true,
+        ),
     ];
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Perkembangan laporan',
-              style: TextStyle(fontWeight: FontWeight.w800),
+            Text(
+              'Linimasa Status',
+              style: TextStyle(
+                color: c.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 12),
             for (var index = 0; index < stages.length; index++)
-              Row(
-                children: [
-                  Icon(
-                    stages[index].$2
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 18,
-                    color: stages[index].$2 ? teal : muted,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    stages[index].$1,
-                    style: TextStyle(
-                      color: stages[index].$2 ? ink : muted,
-                      fontSize: 13,
-                      fontWeight: stages[index].$2
-                          ? FontWeight.w600
-                          : FontWeight.w400,
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 22,
+                      child: Column(
+                        children: [
+                          Icon(
+                            stages[index].$3
+                                ? Icons.check_circle_rounded
+                                : Icons.radio_button_unchecked_rounded,
+                            size: 18,
+                            color: stages[index].$3 ? c.primary : c.border,
+                          ),
+                          if (index < stages.length - 1)
+                            Expanded(
+                              child: Container(
+                                width: 2,
+                                margin: const EdgeInsets.symmetric(vertical: 2),
+                                color: stages[index + 1].$3
+                                    ? c.primary
+                                    : c.border,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom: index < stages.length - 1 ? 14 : 0,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              stages[index].$1,
+                              style: TextStyle(
+                                color: stages[index].$3
+                                    ? c.textPrimary
+                                    : c.textMuted,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              stages[index].$2,
+                              style: TextStyle(
+                                color: c.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
           ],
         ),
@@ -599,20 +754,21 @@ class _CommentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CircleAvatar(
-            radius: 17,
-            backgroundColor: const Color(0xFFE8F4F2),
+            radius: 16,
+            backgroundColor: c.primarySoft,
             child: Text(
               comment.author.substring(0, 1).toUpperCase(),
-              style: const TextStyle(
-                color: teal,
+              style: TextStyle(
+                color: c.primary,
                 fontSize: 12,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
@@ -621,22 +777,34 @@ class _CommentTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  comment.author,
-                  style: const TextStyle(
-                    color: ink,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        comment.author,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      _dateLabel(comment.createdAt),
+                      style: TextStyle(color: c.textMuted, fontSize: 12),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 4),
                 Text(
                   comment.message,
-                  style: const TextStyle(color: ink, height: 1.4),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  _dateLabel(comment.createdAt),
-                  style: const TextStyle(color: muted, fontSize: 11),
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 14,
+                    height: 1.45,
+                  ),
                 ),
               ],
             ),
@@ -648,14 +816,15 @@ class _CommentTile extends StatelessWidget {
 }
 
 Color _severityColor(int severity) {
-  if (severity < 3) return const Color(0xFF22A06B);
-  if (severity < 5) return const Color(0xFFF59E0B);
-  return const Color(0xFFEF4444);
+  if (severity < 3) return const Color(0xFF166534);
+  if (severity < 5) return const Color(0xFF92400E);
+  return const Color(0xFFB91C1C);
 }
 
 String _dateLabel(DateTime date) {
   final duration = DateTime.now().difference(date);
-  if (duration.inMinutes < 60) return '${duration.inMinutes} menit lalu';
+  if (duration.inMinutes < 1) return 'Baru saja';
+  if (duration.inMinutes < 60) return '${duration.inMinutes} mnt lalu';
   if (duration.inHours < 24) return '${duration.inHours} jam lalu';
   return '${duration.inDays} hari lalu';
 }

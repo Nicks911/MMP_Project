@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../app/kotaku_app.dart';
+import '../app/design_tokens.dart';
 import '../data/demo_accounts.dart';
 import '../security/password_hasher.dart';
 import '../state/auth_store.dart';
@@ -150,9 +150,8 @@ class _LoginPageState extends State<LoginPage> {
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          behavior: SnackBarBehavior.floating,
           content: Text(
-            'Data ${credential.role.label} diisikan ke form login.',
+            'Data ${credential.role.label} diisikan ke form masuk.',
           ),
         ),
       );
@@ -160,6 +159,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _showForgotPasswordDialog() async {
+    final c = KotaKuColors.of(context);
     final resetEmailController = TextEditingController(
       text: _emailController.text.trim(),
     );
@@ -175,10 +175,14 @@ class _LoginPageState extends State<LoginPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Masukkan email akun Anda untuk menerima tautan pengaturan '
                 'ulang kata sandi.',
-                style: TextStyle(color: muted, fontSize: 13, height: 1.4),
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
               ),
               const SizedBox(height: 14),
               TextFormField(
@@ -220,7 +224,6 @@ class _LoginPageState extends State<LoginPage> {
     if (submitted == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          behavior: SnackBarBehavior.floating,
           content: Text(AuthStore.passwordResetNeutralMessage),
         ),
       );
@@ -229,6 +232,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
     final isLockedOut = widget.authStore.isLockedOut;
     final lockoutSeconds = widget.authStore.remainingLockoutSeconds;
 
@@ -237,37 +241,31 @@ class _LoginPageState extends State<LoginPage> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+            padding: const EdgeInsets.fromLTRB(
+              KotaKuLayout.screenPaddingX,
+              32,
+              KotaKuLayout.screenPaddingX,
+              32,
+            ),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
+              constraints: const BoxConstraints(maxWidth: 440),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const AuthBrandHeader(),
-                  const SizedBox(height: 20),
+                  const AuthBrandHeader(
+                    title: 'Masuk',
+                    subtitle: 'Gunakan email dan kata sandi akun terdaftar.',
+                  ),
+                  const SizedBox(height: KotaKuLayout.sectionGap),
                   Card(
                     child: Padding(
-                      padding: const EdgeInsets.all(20),
+                      padding: const EdgeInsets.all(16),
                       child: AutofillGroup(
                         child: Form(
                           key: _formKey,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const Text(
-                                'Masuk ke Akun',
-                                style: TextStyle(
-                                  color: ink,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              const Text(
-                                'Gunakan email dan kata sandi yang terdaftar.',
-                                style: TextStyle(color: muted, fontSize: 13),
-                              ),
-                              const SizedBox(height: 18),
                               TextFormField(
                                 key: const ValueKey('login-email-input'),
                                 controller: _emailController,
@@ -285,7 +283,7 @@ class _LoginPageState extends State<LoginPage> {
                                 ),
                                 validator: AuthValidator.validateEmail,
                               ),
-                              const SizedBox(height: 14),
+                              const SizedBox(height: 12),
                               TextFormField(
                                 key: const ValueKey('login-password-input'),
                                 controller: _passwordController,
@@ -331,19 +329,19 @@ class _LoginPageState extends State<LoginPage> {
                                 ),
                               ),
                               if (isLockedOut) ...[
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 6),
                                 AuthStatusBanner(
                                   key: const ValueKey('auth-lockout-banner'),
                                   icon: Icons.timer_outlined,
-                                  color: const Color(0xFFB45309),
-                                  backgroundColor: const Color(0xFFFEF3C7),
+                                  color: c.warningFg,
+                                  backgroundColor: c.warningBg,
                                   message:
                                       'Akses login dikunci sementara selama '
                                       '$lockoutSeconds detik karena terlalu '
                                       'banyak percobaan gagal.',
                                 ),
                               ] else if (_errorMessage != null) ...[
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 6),
                                 AuthStatusBanner.error(
                                   key: const ValueKey('auth-error-banner'),
                                   icon:
@@ -354,44 +352,32 @@ class _LoginPageState extends State<LoginPage> {
                                   message: _errorMessage!,
                                 ),
                               ],
-                              const SizedBox(height: 16),
-                              FilledButton.icon(
+                              const SizedBox(height: 14),
+                              FilledButton(
                                 key: const ValueKey('login-submit-button'),
                                 onPressed: isLockedOut ? null : _submit,
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 15,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                                icon: const Icon(Icons.arrow_forward_rounded),
-                                label: Text(
+                                child: Text(
                                   isLockedOut
                                       ? 'Tunggu $lockoutSeconds dtk'
-                                      : 'Masuk ke Dashboard',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                      : 'Masuk',
                                 ),
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 8),
                               Wrap(
                                 alignment: WrapAlignment.center,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  const Text(
+                                  Text(
                                     'Belum punya akun?',
                                     style: TextStyle(
-                                      color: muted,
+                                      color: c.textSecondary,
                                       fontSize: 13,
                                     ),
                                   ),
                                   TextButton(
                                     key: const ValueKey('open-register-button'),
                                     onPressed: _openRegisterPage,
-                                    child: const Text('Daftar sebagai Warga'),
+                                    child: const Text('Daftar Akun'),
                                   ),
                                 ],
                               ),
@@ -404,7 +390,7 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                   ),
                   if (widget.showDemoCredentials) ...[
-                    const SizedBox(height: 18),
+                    const SizedBox(height: KotaKuLayout.sectionGap),
                     DemoCredentialsCard(
                       key: const ValueKey('demo-credentials-card'),
                       credentials: demoCredentialPreviews,

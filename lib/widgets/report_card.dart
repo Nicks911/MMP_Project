@@ -2,10 +2,15 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-import '../app/kotaku_app.dart';
+import '../app/design_tokens.dart';
 import '../models/city_report.dart';
 import 'report_status_style.dart';
 
+/// Compact report card following `design.md` Section 5:
+/// - 1 px border (teal tint when pinned), 12 dp padding, 10 dp gap
+/// - Top row: category badge + StatusBadge + PinnedBadge
+/// - Middle row: 88×88 dp thumbnail (left) + title, summary, address (right)
+/// - Bottom row: upvote count, comment count, relative time
 class ReportCard extends StatelessWidget {
   const ReportCard({
     super.key,
@@ -20,217 +25,169 @@ class ReportCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    final borderColor = report.isPinned
+        ? c.primary.withValues(alpha: 0.45)
+        : c.border;
+
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: KotaKuLayout.cardGap),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
+        side: BorderSide(color: borderColor, width: 1),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (report.isPinned)
-              Container(
-                width: double.infinity,
-                color: const Color(0xFFFFF3D6),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.push_pin_rounded,
-                      size: 15,
-                      color: Color(0xFF9A6700),
-                    ),
-                    SizedBox(width: 6),
-                    Text(
-                      'DARURAT',
-                      style: TextStyle(
-                        color: Color(0xFF805500),
-                        fontWeight: FontWeight.w800,
-                        fontSize: 11,
-                        letterSpacing: 0.6,
-                      ),
-                    ),
-                  ],
-                ),
+        child: Padding(
+          padding: const EdgeInsets.all(KotaKuLayout.cardPadding),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  CategoryBadge(category: report.category),
+                  StatusBadge(status: report.status),
+                  if (report.isPinned) const PinnedBadge(),
+                ],
               ),
-            if (report.photoPath != null)
-              Image.file(
-                File(report.photoPath!),
-                height: 150,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) =>
-                    _PhotoPlaceholder(category: report.category, height: 150),
-              )
-            else
-              _PhotoPlaceholder(category: report.category, height: 120),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-              child: Column(
+              const SizedBox(height: 10),
+              Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          report.category,
-                          style: const TextStyle(
-                            color: teal,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                  _ReportThumbnail(report: report),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          report.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 15,
+                            height: 1.35,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
-                      _StatusChip(status: report.status),
-                    ],
-                  ),
-                  const SizedBox(height: 7),
-                  Text(
-                    report.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: ink,
-                      fontSize: 16,
-                      height: 1.25,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    report.description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: muted,
-                      fontSize: 13,
-                      height: 1.35,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.location_on_outlined,
-                        size: 15,
-                        color: muted,
-                      ),
-                      const SizedBox(width: 3),
-                      Expanded(
-                        child: Text(
-                          report.address,
-                          maxLines: 1,
+                        const SizedBox(height: 4),
+                        Text(
+                          report.description,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: muted, fontSize: 12),
+                          style: TextStyle(
+                            color: c.textSecondary,
+                            fontSize: 13,
+                            height: 1.4,
+                          ),
                         ),
-                      ),
-                      Text(
-                        _timeAgo(report.createdAt),
-                        style: const TextStyle(color: muted, fontSize: 11),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 22),
-                  Row(
-                    children: [
-                      _MetaButton(
-                        icon: report.isUpvoted
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.thumb_up_alt_outlined,
-                        label: '${report.votes}',
-                        selected: report.isUpvoted,
-                        onTap: onVote,
-                      ),
-                      const SizedBox(width: 18),
-                      _MetaButton(
-                        icon: Icons.chat_bubble_outline_rounded,
-                        label: '${report.comments.length}',
-                      ),
-                      const Spacer(),
-                      const Icon(
-                        Icons.chevron_right_rounded,
-                        color: muted,
-                        size: 20,
-                      ),
-                    ],
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.location_on_outlined,
+                              size: 14,
+                              color: c.textMuted,
+                            ),
+                            const SizedBox(width: 3),
+                            Expanded(
+                              child: Text(
+                                report.address,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: c.textMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
-            ),
-          ],
+              const SizedBox(height: 10),
+              Divider(height: 1, color: c.border),
+              const SizedBox(height: 2),
+              Row(
+                children: [
+                  _MetaButton(
+                    icon: report.isUpvoted
+                        ? Icons.thumb_up_alt_rounded
+                        : Icons.thumb_up_alt_outlined,
+                    label: '${report.votes}',
+                    tooltip: report.isUpvoted ? 'Batal dukung' : 'Dukung laporan',
+                    selected: report.isUpvoted,
+                    onTap: onVote,
+                  ),
+                  const SizedBox(width: 8),
+                  _MetaButton(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    label: '${report.comments.length}',
+                    tooltip: 'Komentar',
+                  ),
+                  const Spacer(),
+                  Flexible(
+                    child: Text(
+                      _timeAgo(report.createdAt),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: c.textMuted, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _PhotoPlaceholder extends StatelessWidget {
-  const _PhotoPlaceholder({required this.category, required this.height});
+class _ReportThumbnail extends StatelessWidget {
+  const _ReportThumbnail({required this.report});
 
-  final String category;
-  final double height;
+  final CityReport report;
 
   @override
   Widget build(BuildContext context) {
-    final style = _categoryStyle(category);
-    return Container(
-      height: height,
-      width: double.infinity,
-      color: style.$1,
-      child: Stack(
-        children: [
-          Positioned(
-            right: -14,
-            top: -34,
-            child: Icon(style.$2, size: 150, color: style.$3),
-          ),
-          Positioned(
-            left: 16,
-            bottom: 14,
-            child: Row(
-              children: [
-                Icon(style.$2, size: 18, color: style.$4),
-                const SizedBox(width: 7),
-                Text(
-                  'Kondisi ${category.toLowerCase()}',
-                  style: TextStyle(
-                    color: style.$4,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+    final c = KotaKuColors.of(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+      child: SizedBox(
+        width: 88,
+        height: 88,
+        child: report.photoPath != null
+            ? Image.file(
+                File(report.photoPath!),
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => _placeholder(c),
+              )
+            : _placeholder(c),
       ),
     );
   }
-}
 
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.status});
-
-  final ReportStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = status.color;
+  Widget _placeholder(KotaKuColors c) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(20),
+        color: c.surfaceSubtle,
+        border: Border.all(color: c.border, width: 1),
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
       ),
-      child: Text(
-        status.label,
-        style: TextStyle(
-          color: color,
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
+      child: Center(
+        child: Icon(
+          reportCategoryIcon(report.category),
+          size: 28,
+          color: c.primary,
         ),
       ),
     );
@@ -241,78 +198,67 @@ class _MetaButton extends StatelessWidget {
   const _MetaButton({
     required this.icon,
     required this.label,
+    required this.tooltip,
     this.selected = false,
     this.onTap,
   });
 
   final IconData icon;
   final String label;
+  final String tooltip;
   final bool selected;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+    final c = KotaKuColors.of(context);
+    final fg = selected ? c.primary : c.textMuted;
+
+    final child = ConstrainedBox(
+      constraints: const BoxConstraints(
+        minHeight: 40,
+        minWidth: 44,
+      ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 17, color: selected ? teal : muted),
+            Icon(icon, size: 17, color: fg),
             const SizedBox(width: 5),
             Text(
               label,
               style: TextStyle(
-                color: selected ? teal : muted,
+                color: fg,
                 fontSize: 12,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],
         ),
       ),
     );
-  }
-}
 
-(Color, IconData, Color, Color) _categoryStyle(String category) {
-  return switch (category) {
-    'Sampah' => (
-      const Color(0xFFF0F7E9),
-      Icons.delete_sweep_rounded,
-      const Color(0xFFDCEBCB),
-      const Color(0xFF54773B),
-    ),
-    'Banjir & Drainase' => (
-      const Color(0xFFEAF4FA),
-      Icons.water_rounded,
-      const Color(0xFFC9E4F1),
-      const Color(0xFF28708B),
-    ),
-    'Lampu Jalan' => (
-      const Color(0xFFFFF5E4),
-      Icons.lightbulb_rounded,
-      const Color(0xFFFFE6B5),
-      const Color(0xFF9B6B13),
-    ),
-    'Fasilitas Umum' => (
-      const Color(0xFFF0EDFA),
-      Icons.accessible_forward_rounded,
-      const Color(0xFFDDD6F1),
-      const Color(0xFF655293),
-    ),
-    _ => (
-      const Color(0xFFE8F4F2),
-      Icons.construction_rounded,
-      const Color(0xFFCDE6E1),
-      const Color(0xFF32796D),
-    ),
-  };
+    if (onTap == null) {
+      return Semantics(label: '$tooltip: $label', child: child);
+    }
+
+    return Semantics(
+      button: true,
+      label: '$tooltip ($label)',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+        child: child,
+      ),
+    );
+  }
 }
 
 String _timeAgo(DateTime date) {
   final difference = DateTime.now().difference(date);
+  if (difference.inMinutes < 1) return 'Baru saja';
   if (difference.inMinutes < 60) return '${difference.inMinutes} mnt lalu';
   if (difference.inHours < 24) return '${difference.inHours} jam lalu';
   return '${difference.inDays} hari lalu';

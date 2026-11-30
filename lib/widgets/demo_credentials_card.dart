@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../app/kotaku_app.dart';
+import '../app/design_tokens.dart';
 import '../data/demo_accounts.dart';
 
 /// Temporary debug-only panel listing hardcoded test accounts for each role
-/// (Spec Section 6 #10: Mode Demo Quick-Login).
+/// (`design.md` 6.1 #2: debug-only demo quick-login for 4 actors).
 class DemoCredentialsCard extends StatelessWidget {
   const DemoCredentialsCard({
     super.key,
@@ -20,9 +20,10 @@ class DemoCredentialsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -31,13 +32,13 @@ class DemoCredentialsCard extends StatelessWidget {
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Icon(Icons.science_outlined, color: teal, size: 19),
-                const Text(
-                  'Data Login Demo (Sementara)',
+                Icon(Icons.science_outlined, color: c.primary, size: 18),
+                Text(
+                  'Akun Demo (Debug)',
                   style: TextStyle(
-                    color: ink,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
+                    color: c.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 Container(
@@ -46,26 +47,28 @@ class DemoCredentialsCard extends StatelessWidget {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFEF3C7),
-                    borderRadius: BorderRadius.circular(999),
+                    color: c.warningBg,
+                    borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Mode Debug',
                     style: TextStyle(
-                      color: Color(0xFF92400E),
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
+                      color: c.warningFg,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Gunakan akun hardcoded berikut untuk menguji alur 4 peran '
-              '(Warga, Operator, Petugas, Admin) serta blokir akun suspended. '
-              'Panel ini otomatis disembunyikan pada build rilis.',
-              style: TextStyle(color: muted, fontSize: 12, height: 1.4),
+            Text(
+              'Pilih akun uji untuk 4 peran atau uji blokir akun suspended.',
+              style: TextStyle(
+                color: c.textSecondary,
+                fontSize: 12,
+                height: 1.4,
+              ),
             ),
             const SizedBox(height: 12),
             ...credentials.map(
@@ -98,16 +101,23 @@ class _DemoAccountTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final badgeColor = credential.isSuspended
-        ? const Color(0xFFDC2626)
-        : credential.role.color;
+    final c = KotaKuColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final badgeFg = credential.isSuspended
+        ? c.danger
+        : (isDark ? c.primary : credential.role.color);
+    final badgeBg = credential.isSuspended
+        ? c.dangerSoft
+        : (isDark
+            ? c.primarySoft
+            : credential.role.color.withValues(alpha: 0.12));
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: canvas,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border),
+        color: c.surfaceSubtle,
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusButton),
+        border: Border.all(color: c.border, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -118,10 +128,10 @@ class _DemoAccountTile extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: badgeColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(999),
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -130,8 +140,8 @@ class _DemoAccountTile extends StatelessWidget {
                       credential.isSuspended
                           ? Icons.block_rounded
                           : credential.role.icon,
-                      size: 13,
-                      color: badgeColor,
+                      size: 14,
+                      color: badgeFg,
                     ),
                     const SizedBox(width: 4),
                     Flexible(
@@ -140,9 +150,9 @@ class _DemoAccountTile extends StatelessWidget {
                             ? '${credential.role.label} · Suspended'
                             : credential.role.label,
                         style: TextStyle(
-                          color: badgeColor,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
+                          color: badgeFg,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -151,10 +161,10 @@ class _DemoAccountTile extends StatelessWidget {
               ),
               Text(
                 credential.name,
-                style: const TextStyle(
-                  color: ink,
+                style: TextStyle(
+                  color: c.textPrimary,
                   fontSize: 13,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
@@ -162,7 +172,7 @@ class _DemoAccountTile extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             credential.note,
-            style: const TextStyle(color: muted, fontSize: 11.5),
+            style: TextStyle(color: c.textSecondary, fontSize: 12),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -182,7 +192,8 @@ class _DemoAccountTile extends StatelessWidget {
                 key: ValueKey('fill-login-${credential.email}'),
                 onPressed: onFill,
                 style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+                  backgroundColor: c.surface,
+                  minimumSize: const Size(48, 40),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,
@@ -195,7 +206,7 @@ class _DemoAccountTile extends StatelessWidget {
                 key: ValueKey('quick-login-${credential.email}'),
                 onPressed: onQuickLogin,
                 style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(48, 40),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,
@@ -204,7 +215,7 @@ class _DemoAccountTile extends StatelessWidget {
                 icon: Icon(
                   credential.isSuspended
                       ? Icons.gpp_bad_outlined
-                      : Icons.flash_on_rounded,
+                      : Icons.login_rounded,
                   size: 16,
                 ),
                 label: Text(
@@ -228,25 +239,25 @@ class _CredentialChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
     return InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
       onTap: () async {
         await Clipboard.setData(ClipboardData(text: value));
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 2),
             content: Text('$label disalin ke clipboard.'),
           ),
         );
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: border),
+          color: c.surface,
+          borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+          border: Border.all(color: c.border, width: 1),
         ),
         child: Wrap(
           spacing: 4,
@@ -255,18 +266,18 @@ class _CredentialChip extends StatelessWidget {
           children: [
             Text(
               '$label:',
-              style: const TextStyle(color: muted, fontSize: 11),
+              style: TextStyle(color: c.textMuted, fontSize: 12),
             ),
             Text(
               value,
-              style: const TextStyle(
-                color: ink,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
+              style: TextStyle(
+                color: c.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
                 fontFamily: 'monospace',
               ),
             ),
-            const Icon(Icons.copy_rounded, size: 12, color: muted),
+            Icon(Icons.copy_rounded, size: 13, color: c.textMuted),
           ],
         ),
       ),

@@ -6,12 +6,14 @@ import '../screens/login_page.dart';
 import '../screens/role_dashboard_shell.dart';
 import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
+import 'design_tokens.dart';
 
-const teal = Color(0xFF0F9D8A);
-const ink = Color(0xFF1F2933);
-const muted = Color(0xFF6B7785);
-const canvas = Color(0xFFF7F9FA);
-const border = Color(0xFFE4E8EC);
+// Light-mode token aliases kept for convenience across the codebase.
+const teal = Color(0xFF0F6E6E);
+const ink = Color(0xFF0F172A);
+const muted = Color(0xFF64748B);
+const canvas = Color(0xFFF7F9FB);
+const border = Color(0xFFD8E0E8);
 
 class KotaKuApp extends StatefulWidget {
   const KotaKuApp({super.key, this.authStore});
@@ -26,6 +28,7 @@ class _KotaKuAppState extends State<KotaKuApp> {
   late AuthStore _authStore;
   late bool _ownsAuthStore;
   late final CitizenStore _citizenStore;
+  ThemeMode _themeMode = ThemeMode.system;
 
   @override
   void initState() {
@@ -69,54 +72,19 @@ class _KotaKuAppState extends State<KotaKuApp> {
     }
   }
 
+  void _setThemeMode(ThemeMode mode) {
+    if (_themeMode == mode) return;
+    setState(() => _themeMode = mode);
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'KotaKu Lapor',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: teal,
-          primary: teal,
-          surface: Colors.white,
-        ),
-        scaffoldBackgroundColor: canvas,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: canvas,
-          foregroundColor: ink,
-          centerTitle: false,
-          surfaceTintColor: Colors.transparent,
-        ),
-        cardTheme: CardThemeData(
-          elevation: 0,
-          color: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: border),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.white,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 14,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: teal, width: 1.5),
-          ),
-        ),
-      ),
+      theme: buildKotaKuTheme(Brightness.light),
+      darkTheme: buildKotaKuTheme(Brightness.dark),
+      themeMode: _themeMode,
       home: ListenableBuilder(
         listenable: _authStore,
         builder: (context, _) {
@@ -130,6 +98,8 @@ class _KotaKuAppState extends State<KotaKuApp> {
               key: ValueKey('citizen-shell-${user.id}'),
               store: _citizenStore,
               user: user,
+              themeMode: _themeMode,
+              onThemeModeChanged: _setThemeMode,
               onLogout: _authStore.logout,
             );
           }
@@ -139,6 +109,8 @@ class _KotaKuAppState extends State<KotaKuApp> {
             user: user,
             authStore: _authStore,
             reportStore: _citizenStore,
+            themeMode: _themeMode,
+            onThemeModeChanged: _setThemeMode,
             onLogout: _authStore.logout,
           );
         },

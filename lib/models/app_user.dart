@@ -4,25 +4,25 @@ enum UserRole {
   warga(
     label: 'Warga',
     subtitle: 'Pelapor & Forum Masyarakat',
-    color: Color(0xFF0F9D8A),
+    color: Color(0xFF0F6E6E),
     icon: Icons.person_outline_rounded,
   ),
   operator(
     label: 'Operator',
     subtitle: 'Penugasan & Verifikasi Laporan',
-    color: Color(0xFF2563EB),
+    color: Color(0xFF075985),
     icon: Icons.assignment_ind_outlined,
   ),
   petugas(
     label: 'Petugas',
     subtitle: 'Penanganan Lapangan',
-    color: Color(0xFFD97706),
+    color: Color(0xFF92400E),
     icon: Icons.engineering_outlined,
   ),
   admin(
     label: 'Admin',
     subtitle: 'Moderator & Pengelola Akun',
-    color: Color(0xFF7C3AED),
+    color: Color(0xFF5B21B6),
     icon: Icons.admin_panel_settings_outlined,
   );
 

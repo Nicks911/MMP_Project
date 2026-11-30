@@ -3,15 +3,15 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
-import '../app/kotaku_app.dart';
+import '../app/design_tokens.dart';
 import '../models/city_report.dart';
 import '../state/citizen_store.dart';
 import '../widgets/report_status_style.dart';
 import 'report_detail_page.dart';
 
 /// Peta Situasi for Operator: OSM map with status-colored markers, a status
-/// filter, legend, recenter and "my location" controls, and a marker summary
-/// sheet that leads to the report detail.
+/// filter, recenter and "my location" controls, and a marker summary sheet
+/// leading to the report detail.
 class OperatorMapTab extends StatefulWidget {
   const OperatorMapTab({super.key, required this.store});
 
@@ -103,7 +103,7 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      SnackBar(content: Text(message)),
     );
   }
 
@@ -121,7 +121,6 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
       builder: (sheetContext) => _ReportSummarySheet(
         report: report,
         onOpenDetail: () {
@@ -171,7 +170,7 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
                       Marker(
                         key: ValueKey('operator-map-marker-${report.id}'),
                         point: LatLng(report.latitude, report.longitude),
-                        width: 46,
+                        width: 48,
                         height: 52,
                         alignment: Alignment.topCenter,
                         child: _StatusMarker(
@@ -193,7 +192,7 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
               ],
             ),
             Positioned(
-              top: 10,
+              top: 12,
               left: 12,
               right: 12,
               child: _StatusFilterBar(
@@ -265,11 +264,14 @@ class _StatusFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      elevation: 2,
-      shadowColor: Colors.black26,
-      borderRadius: BorderRadius.circular(14),
+    final c = KotaKuColors.of(context);
+    final brightness = Theme.of(context).brightness;
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
+        border: Border.all(color: c.border, width: 1),
+      ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
@@ -277,7 +279,9 @@ class _StatusFilterBar extends StatelessWidget {
           children: [
             _FilterChip(
               label: 'Semua ($total)',
-              color: teal,
+              fg: c.primary,
+              bg: c.primarySoft,
+              icon: Icons.layers_outlined,
               selected: selected == null,
               onTap: () => onSelected(null),
             ),
@@ -285,7 +289,9 @@ class _StatusFilterBar extends StatelessWidget {
               const SizedBox(width: 6),
               _FilterChip(
                 label: '${status.label} (${counts[status] ?? 0})',
-                color: status.color,
+                fg: status.foregroundColor(brightness),
+                bg: status.backgroundColor(brightness),
+                icon: status.icon,
                 selected: selected == status,
                 onTap: () => onSelected(status),
               ),
@@ -300,47 +306,51 @@ class _StatusFilterBar extends StatelessWidget {
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
     required this.label,
-    required this.color,
+    required this.fg,
+    required this.bg,
+    required this.icon,
     required this.selected,
     required this.onTap,
   });
 
   final String label;
-  final Color color;
+  final Color fg;
+  final Color bg;
+  final IconData icon;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
     return Semantics(
       button: true,
       selected: selected,
       child: InkWell(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
-            color: selected ? color.withValues(alpha: 0.14) : Colors.white,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: selected ? color : border),
+            color: selected ? bg : c.surfaceSubtle,
+            borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+            border: Border.all(
+              color: selected ? fg.withValues(alpha: 0.6) : c.border,
+              width: 1,
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 6),
+              Icon(icon, size: 14, color: selected ? fg : c.textMuted),
+              const SizedBox(width: 5),
               Text(
                 label,
                 style: TextStyle(
-                  color: selected ? color : ink,
+                  color: selected ? fg : c.textPrimary,
                   fontSize: 12,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                 ),
               ),
             ],
@@ -359,6 +369,7 @@ class _StatusMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
     final color = report.status.color;
     return Semantics(
       button: true,
@@ -369,7 +380,7 @@ class _StatusMarker extends StatelessWidget {
           clipBehavior: Clip.none,
           alignment: Alignment.topCenter,
           children: [
-            Icon(Icons.location_on, color: color, size: 46),
+            Icon(Icons.location_on_rounded, color: color, size: 46),
             Positioned(
               top: 8,
               child: Container(
@@ -392,8 +403,8 @@ class _StatusMarker extends StatelessWidget {
                 right: 2,
                 child: Container(
                   padding: const EdgeInsets.all(2),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF7C3AED),
+                  decoration: BoxDecoration(
+                    color: c.primary,
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(
@@ -417,12 +428,9 @@ class _UserLocationDot extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF2563EB),
+        color: const Color(0xFF075985),
         shape: BoxShape.circle,
         border: Border.all(color: Colors.white, width: 3),
-        boxShadow: const [
-          BoxShadow(color: Color(0x552563EB), blurRadius: 8, spreadRadius: 3),
-        ],
       ),
     );
   }
@@ -443,21 +451,28 @@ class _MapActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      elevation: 3,
-      shadowColor: Colors.black26,
-      shape: const CircleBorder(),
+    final c = KotaKuColors.of(context);
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: c.surface,
+        shape: BoxShape.circle,
+        border: Border.all(color: c.border, width: 1),
+      ),
       child: IconButton(
         tooltip: tooltip,
         onPressed: loading ? null : onPressed,
         icon: loading
-            ? const SizedBox(
+            ? SizedBox(
                 width: 20,
                 height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: c.primary,
+                ),
               )
-            : Icon(icon, color: ink),
+            : Icon(icon, color: c.textPrimary),
       ),
     );
   }
@@ -470,20 +485,21 @@ class _MapCountBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      elevation: 2,
-      shadowColor: Colors.black26,
-      borderRadius: BorderRadius.circular(999),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        child: Text(
-          '$count laporan di peta',
-          style: const TextStyle(
-            color: ink,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-          ),
+    final c = KotaKuColors.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+        border: Border.all(color: c.border, width: 1),
+      ),
+      child: Text(
+        '$count laporan di peta',
+        style: TextStyle(
+          color: c.textPrimary,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     );
@@ -498,52 +514,43 @@ class _ReportSummarySheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = report.status.color;
+    final c = KotaKuColors.of(context);
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Wrap(
-              spacing: 8,
+              spacing: 6,
               runSpacing: 6,
               children: [
-                _SheetBadge(label: report.status.label, color: color),
-                _SheetBadge(
-                  label: report.category,
-                  color: muted,
-                  icon: reportCategoryIcon(report.category),
-                ),
-                if (report.isPinned)
-                  const _SheetBadge(
-                    label: 'Disematkan',
-                    color: Color(0xFF7C3AED),
-                    icon: Icons.push_pin_rounded,
-                  ),
+                StatusBadge(status: report.status),
+                CategoryBadge(category: report.category),
+                if (report.isPinned) const PinnedBadge(),
               ],
             ),
             const SizedBox(height: 12),
             Text(
               report.title,
-              style: const TextStyle(
-                color: ink,
+              style: TextStyle(
+                color: c.textPrimary,
                 fontSize: 18,
-                fontWeight: FontWeight.w800,
-                height: 1.25,
+                fontWeight: FontWeight.w600,
+                height: 1.3,
               ),
             ),
             const SizedBox(height: 8),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.place_outlined, size: 17, color: muted),
-                const SizedBox(width: 5),
+                Icon(Icons.place_outlined, size: 16, color: c.textMuted),
+                const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     report.address,
-                    style: const TextStyle(color: muted, fontSize: 13),
+                    style: TextStyle(color: c.textSecondary, fontSize: 13),
                   ),
                 ),
               ],
@@ -553,7 +560,11 @@ class _ReportSummarySheet extends StatelessWidget {
               report.description,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: ink, fontSize: 13, height: 1.4),
+              style: TextStyle(
+                color: c.textPrimary,
+                fontSize: 14,
+                height: 1.45,
+              ),
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -574,56 +585,18 @@ class _ReportSummarySheet extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
                 key: const ValueKey('operator-map-open-detail'),
                 onPressed: onOpenDetail,
-                icon: const Icon(Icons.open_in_new_rounded),
-                label: const Text('Lihat Detail Laporan'),
+                icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                label: const Text('Lihat Detail'),
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _SheetBadge extends StatelessWidget {
-  const _SheetBadge({required this.label, required this.color, this.icon});
-
-  final String label;
-  final Color color;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 13, color: color),
-            const SizedBox(width: 4),
-          ],
-          Flexible(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -637,12 +610,13 @@ class _SheetMeta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 15, color: muted),
+        Icon(icon, size: 15, color: c.textMuted),
         const SizedBox(width: 4),
-        Text(label, style: const TextStyle(color: muted, fontSize: 12)),
+        Text(label, style: TextStyle(color: c.textMuted, fontSize: 12)),
       ],
     );
   }
