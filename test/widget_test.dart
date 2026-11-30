@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mmp_project/app/kotaku_app.dart';
 import 'package:mmp_project/screens/citizen_shell.dart';
 import 'package:mmp_project/screens/login_page.dart';
+import 'package:mmp_project/screens/register_page.dart';
 import 'package:mmp_project/screens/report_detail_page.dart';
 import 'package:mmp_project/screens/role_dashboard_shell.dart';
 import 'package:mmp_project/state/auth_store.dart';

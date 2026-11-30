@@ -193,7 +193,11 @@ class AuthStore extends ChangeNotifier {
       return AuthResult.failure(AuthStatus.validationError, emailError);
     }
 
-    final passwordError = AuthValidator.validateRegistrationPassword(password);
+    final passwordError = AuthValidator.validateRegistrationPassword(
+      password,
+      name: name,
+      email: email,
+    );
     if (passwordError != null) {
       return AuthResult.failure(AuthStatus.validationError, passwordError);
     }

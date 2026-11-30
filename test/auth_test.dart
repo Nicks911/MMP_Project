@@ -144,5 +144,25 @@ void main() {
       expect(store.currentUser?.isSuspended, isFalse);
       store.dispose();
     });
+
+    test('registration rejects passwords containing the name or email', () {
+      final store = AuthStore(hashIterations: 100);
+
+      final withName = store.registerCitizen(
+        name: 'Bima Nugraha',
+        email: 'warga.baru@kotaku.id',
+        password: 'Nugraha2026',
+      );
+      expect(withName.status, AuthStatus.validationError);
+
+      final withEmail = store.registerCitizen(
+        name: 'Bima Nugraha',
+        email: 'kotaku99@kotaku.id',
+        password: 'Kotaku99Aman',
+      );
+      expect(withEmail.status, AuthStatus.validationError);
+      expect(store.currentUser, isNull);
+      store.dispose();
+    });
   });
 }

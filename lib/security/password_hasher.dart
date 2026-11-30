@@ -155,7 +155,11 @@ class AuthValidator {
     return null;
   }
 
-  static String? validateRegistrationPassword(String? value) {
+  static String? validateRegistrationPassword(
+    String? value, {
+    String? name,
+    String? email,
+  }) {
     final baseError = validateLoginPassword(value);
     if (baseError != null) return baseError;
 
@@ -164,6 +168,19 @@ class AuthValidator {
         !_hasLowercase.hasMatch(password) ||
         !_hasDigit.hasMatch(password)) {
       return 'Gunakan kombinasi huruf besar, huruf kecil, dan angka.';
+    }
+
+    final lowerPassword = password.toLowerCase();
+    final emailLocalPart = normalizeEmail(email ?? '').split('@').first;
+    if (emailLocalPart.length >= 3 && lowerPassword.contains(emailLocalPart)) {
+      return 'Kata sandi tidak boleh memuat alamat email Anda.';
+    }
+    final nameParts = sanitizeName(name ?? '')
+        .toLowerCase()
+        .split(' ')
+        .where((part) => part.length >= 3);
+    if (nameParts.any(lowerPassword.contains)) {
+      return 'Kata sandi tidak boleh memuat nama Anda.';
     }
     return null;
   }
