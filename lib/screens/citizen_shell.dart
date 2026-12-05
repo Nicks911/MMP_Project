@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../app/design_tokens.dart';
+import '../config/env_config.dart';
 import '../models/app_user.dart';
 import '../models/city_report.dart';
 import '../state/citizen_store.dart';
@@ -506,7 +507,7 @@ class _CitizenMapTab extends StatelessWidget {
               ),
               children: [
                 TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  urlTemplate: EnvConfig.osmTileUrl,
                   userAgentPackageName: 'com.example.mmp_project',
                 ),
                 MarkerLayer(

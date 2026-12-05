@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../app/design_tokens.dart';
+import '../config/env_config.dart';
 import '../models/city_report.dart';
 import '../state/citizen_store.dart';
 import '../widgets/report_status_style.dart';
@@ -149,7 +150,7 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
               ),
               children: [
                 TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  urlTemplate: EnvConfig.osmTileUrl,
                   userAgentPackageName: 'com.example.mmp_project',
                   maxZoom: 19,
                 ),

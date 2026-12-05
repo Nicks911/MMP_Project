@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../app/design_tokens.dart';
+import '../config/env_config.dart';
 import '../state/citizen_store.dart';
 
 class CreateReportPage extends StatefulWidget {
@@ -248,7 +249,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: EnvConfig.osmTileUrl,
                 userAgentPackageName: 'com.example.mmp_project',
               ),
               if (_location != null)
