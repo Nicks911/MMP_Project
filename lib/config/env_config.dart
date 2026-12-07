@@ -9,9 +9,9 @@ abstract final class EnvConfig {
   static const String defaultNominatimBaseUrl =
       'https://nominatim.openstreetmap.org';
 
-  /// Loads `.env` from bundled assets. Safe to call multiple times and
-  /// degrades gracefully if `.env` is missing or empty.
-  static Future<void> load({String fileName = '.env'}) async {
+  /// Loads environment config from bundled assets (`.env.example` or `.env`).
+  /// Safe to call multiple times and degrades gracefully.
+  static Future<void> load({String fileName = '.env.example'}) async {
     try {
       await dotenv.load(fileName: fileName, isOptional: true);
     } catch (error) {

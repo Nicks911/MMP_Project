@@ -1,127 +1,23 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 
 import '../data/demo_reports.dart';
 import '../models/city_report.dart';
-import '../services/firestore_repository.dart';
 
 class CitizenStore extends ChangeNotifier {
-  CitizenStore({
-    this._activeUserName = 'Rina Pratama',
-    this._activeUserId = '',
-    bool useFirebase = false,
-    FirestoreRepository? repository,
-  }) : _reports = List.of(demoReports),
-       _useFirebase = useFirebase,
-       _repository = useFirebase ? (repository ?? FirestoreRepository()) : null;
+  CitizenStore({String activeUserName = 'Rina Pratama'})
+    : _reports = List.of(demoReports) {
+    _activeUserName = activeUserName;
+  }
 
   final List<CityReport> _reports;
-  final bool _useFirebase;
-  final FirestoreRepository? _repository;
-  final Map<String, List<ReportComment>> _commentsByReport = {};
-  final Set<String> _upvotedReportIds = {};
-  final Set<String> _checkedUpvoteReportIds = {};
-
-  String _activeUserName;
-  String _activeUserId;
-  bool _firebaseSession = false;
-  StreamSubscription<List<CityReport>>? _reportsSub;
+  late String _activeUserName;
 
   String get activeUserName => _activeUserName;
-  String get activeUserId => _activeUserId;
-  bool get isFirebaseSession => _firebaseSession;
 
   void setActiveUserName(String name) {
     if (_activeUserName == name) return;
     _activeUserName = name;
     notifyListeners();
-  }
-
-  /// Connects or disconnects live Cloud Firestore streams when user auth state
-  /// changes. When [firebaseSession] is false (offline demo / unit tests),
-  /// keeps in-memory [demoReports].
-  void syncSession({
-    required String userId,
-    required String userName,
-    required bool firebaseSession,
-  }) {
-    final sessionChanged =
-        _firebaseSession != firebaseSession || _activeUserId != userId;
-    _activeUserId = userId;
-    _activeUserName = userName;
-
-    if (!sessionChanged) {
-      notifyListeners();
-      return;
-    }
-
-    _reportsSub?.cancel();
-    _reportsSub = null;
-    _firebaseSession = firebaseSession && _useFirebase && _repository != null;
-
-    if (!_firebaseSession) {
-      _reports
-        ..clear()
-        ..addAll(demoReports);
-      _commentsByReport.clear();
-      _upvotedReportIds.clear();
-      _checkedUpvoteReportIds.clear();
-      notifyListeners();
-      return;
-    }
-
-    _reportsSub = _repository!
-        .watchReports(currentUserId: userId)
-        .listen(
-          (remoteReports) async {
-            final visible = remoteReports.where((r) => !r.isDeleted).toList();
-            final uncheckedIds = [
-              for (final r in visible)
-                if (_checkedUpvoteReportIds.add(r.id)) r.id,
-            ];
-            if (uncheckedIds.isNotEmpty) {
-              final newlyUpvoted = await _repository.fetchUpvotedReportIds(
-                reportIds: uncheckedIds,
-                userId: userId,
-              );
-              _upvotedReportIds.addAll(newlyUpvoted);
-            }
-
-            _reports
-              ..clear()
-              ..addAll(
-                visible.map(
-                  (r) => r.copyWith(
-                    isUpvoted: _upvotedReportIds.contains(r.id),
-                    comments: _commentsByReport[r.id] ?? r.comments,
-                  ),
-                ),
-              );
-            notifyListeners();
-          },
-          onError: (Object error) {
-            debugPrint('CitizenStore.watchReports error: $error');
-          },
-        );
-  }
-
-  Future<void> loadComments(String reportId) async {
-    if (!_firebaseSession || _repository == null) return;
-    try {
-      final fetched = await _repository.fetchComments(reportId);
-      _commentsByReport[reportId] = fetched;
-      final index = _reports.indexWhere((r) => r.id == reportId);
-      if (index != -1) {
-        _reports[index] = _reports[index].copyWith(
-          comments: fetched,
-          commentsCount: fetched.length,
-        );
-        notifyListeners();
-      }
-    } catch (error) {
-      debugPrint('CitizenStore.loadComments error: $error');
-    }
   }
 
   List<CityReport> get reports => List.unmodifiable(_reports);
@@ -202,25 +98,13 @@ class CitizenStore extends ChangeNotifier {
       return false;
     }
 
-    final updatedAssignment = assignment.copyWith(
-      status: AssignmentStatus.accepted,
-      acceptedAt: DateTime.now(),
+    _reports[index] = report.copyWith(
+      assignment: assignment.copyWith(
+        status: AssignmentStatus.accepted,
+        acceptedAt: DateTime.now(),
+      ),
     );
-    _reports[index] = report.copyWith(assignment: updatedAssignment);
     notifyListeners();
-
-    if (_firebaseSession && _repository != null) {
-      unawaited(
-        _repository
-            .updateOfficerAssignment(
-              reportId: reportId,
-              assignment: updatedAssignment,
-            )
-            .catchError((Object e) {
-              debugPrint('acceptAssignment sync error: $e');
-            }),
-      );
-    }
     return true;
   }
 
@@ -237,25 +121,13 @@ class CitizenStore extends ChangeNotifier {
       return false;
     }
 
-    final updatedAssignment = assignment.copyWith(
-      status: AssignmentStatus.inProgress,
-      startedAt: DateTime.now(),
+    _reports[index] = report.copyWith(
+      assignment: assignment.copyWith(
+        status: AssignmentStatus.inProgress,
+        startedAt: DateTime.now(),
+      ),
     );
-    _reports[index] = report.copyWith(assignment: updatedAssignment);
     notifyListeners();
-
-    if (_firebaseSession && _repository != null) {
-      unawaited(
-        _repository
-            .updateOfficerAssignment(
-              reportId: reportId,
-              assignment: updatedAssignment,
-            )
-            .catchError((Object e) {
-              debugPrint('startAssignmentWork sync error: $e');
-            }),
-      );
-    }
     return true;
   }
 
@@ -285,28 +157,16 @@ class CitizenStore extends ChangeNotifier {
       return false;
     }
 
-    final updatedAssignment = assignment.copyWith(
-      status: AssignmentStatus.awaitingVerification,
-      outcome: outcome,
-      officerNote: cleanNote,
-      evidencePhotoPaths: List.unmodifiable(evidencePhotoPaths),
-      submittedAt: DateTime.now(),
+    _reports[index] = report.copyWith(
+      assignment: assignment.copyWith(
+        status: AssignmentStatus.awaitingVerification,
+        outcome: outcome,
+        officerNote: cleanNote,
+        evidencePhotoPaths: List.unmodifiable(evidencePhotoPaths),
+        submittedAt: DateTime.now(),
+      ),
     );
-    _reports[index] = report.copyWith(assignment: updatedAssignment);
     notifyListeners();
-
-    if (_firebaseSession && _repository != null) {
-      unawaited(
-        _repository
-            .submitOfficerReport(
-              report: report,
-              assignment: updatedAssignment,
-            )
-            .catchError((Object e) {
-              debugPrint('submitAssignmentReport sync error: $e');
-            }),
-      );
-    }
     return true;
   }
 
@@ -321,39 +181,27 @@ class CitizenStore extends ChangeNotifier {
     required bool isAnonymous,
     required int severity,
   }) {
-    final now = DateTime.now();
-    final newReport = CityReport(
-      id: now.microsecondsSinceEpoch.toString(),
-      authorId: _activeUserId,
-      authorName: isAnonymous ? 'Warga Anonim' : _activeUserName,
-      title: title,
-      description: description,
-      category: category,
-      address: address,
-      latitude: latitude,
-      longitude: longitude,
-      createdAt: now,
-      updatedAt: now,
-      votes: 0,
-      comments: const [],
-      commentsCount: 0,
-      status: ReportStatus.reported,
-      isMine: true,
-      isAnonymous: isAnonymous,
-      photoPath: photoPath,
-      severity: severity,
+    _reports.insert(
+      0,
+      CityReport(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        title: title,
+        description: description,
+        category: category,
+        address: address,
+        latitude: latitude,
+        longitude: longitude,
+        createdAt: DateTime.now(),
+        votes: 0,
+        comments: const [],
+        status: ReportStatus.reported,
+        isMine: true,
+        isAnonymous: isAnonymous,
+        photoPath: photoPath,
+        severity: severity,
+      ),
     );
-    _reports.insert(0, newReport);
     notifyListeners();
-
-    if (_firebaseSession && _repository != null) {
-      unawaited(
-        _repository.createReport(newReport).catchError((Object e) {
-          debugPrint('addReport sync error: $e');
-          return newReport.id;
-        }),
-      );
-    }
   }
 
   void toggleUpvote(String reportId) {
@@ -362,32 +210,11 @@ class CitizenStore extends ChangeNotifier {
 
     final report = _reports[index];
     if (report.isMine) return;
-    final wasUpvoted = report.isUpvoted;
-    if (wasUpvoted) {
-      _upvotedReportIds.remove(reportId);
-    } else {
-      _upvotedReportIds.add(reportId);
-    }
-    _checkedUpvoteReportIds.add(reportId);
     _reports[index] = report.copyWith(
-      votes: report.votes + (wasUpvoted ? -1 : 1),
-      isUpvoted: !wasUpvoted,
+      votes: report.votes + (report.isUpvoted ? -1 : 1),
+      isUpvoted: !report.isUpvoted,
     );
     notifyListeners();
-
-    if (_firebaseSession && _repository != null && _activeUserId.isNotEmpty) {
-      unawaited(
-        _repository
-            .toggleUpvote(
-              reportId: reportId,
-              userId: _activeUserId,
-              currentlyUpvoted: wasUpvoted,
-            )
-            .catchError((Object e) {
-              debugPrint('toggleUpvote sync error: $e');
-            }),
-      );
-    }
   }
 
   void addComment(String reportId, String message) {
@@ -395,54 +222,21 @@ class CitizenStore extends ChangeNotifier {
     if (index == -1) return;
 
     final report = _reports[index];
-    final authorShort = _activeUserName.split(' ').first;
-    final comment = ReportComment(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-      authorId: _activeUserId,
-      author: authorShort,
-      message: message,
-      createdAt: DateTime.now(),
-    );
-    final nextComments = [...report.comments, comment];
-    _commentsByReport[reportId] = nextComments;
     _reports[index] = report.copyWith(
-      comments: nextComments,
-      commentsCount: report.effectiveCommentsCount + 1,
+      comments: [
+        ...report.comments,
+        ReportComment(
+          author: _activeUserName.split(' ').first,
+          message: message,
+          createdAt: DateTime.now(),
+        ),
+      ],
     );
     notifyListeners();
-
-    if (_firebaseSession && _repository != null && _activeUserId.isNotEmpty) {
-      unawaited(
-        _repository
-            .addComment(
-              reportId: reportId,
-              authorId: _activeUserId,
-              authorName: authorShort,
-              message: message,
-            )
-            .catchError((Object e) {
-              debugPrint('addComment sync error: $e');
-            }),
-      );
-    }
   }
 
   void removeReport(String reportId) {
     _reports.removeWhere((report) => report.id == reportId && report.isMine);
     notifyListeners();
-
-    if (_firebaseSession && _repository != null) {
-      unawaited(
-        _repository.deleteReport(reportId).catchError((Object e) {
-          debugPrint('removeReport sync error: $e');
-        }),
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _reportsSub?.cancel();
-    super.dispose();
   }
 }
