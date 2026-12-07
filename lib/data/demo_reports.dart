@@ -16,6 +16,17 @@ final demoReports = <CityReport>[
     status: ReportStatus.inProgress,
     isMine: true,
     severity: 4,
+    assignment: OfficerAssignment(
+      officerId: 'user-petugas-1',
+      officerName: 'Dimas Wijaya',
+      assignedByName: 'Budi Santoso',
+      assignedAt: DateTime.now().subtract(const Duration(minutes: 45)),
+      priority: AssignmentPriority.high,
+      status: AssignmentStatus.pendingAcceptance,
+      operatorInstruction:
+          'Periksa kedalaman lubang di Jl. Merdeka dekat taman, pasang pembatas '
+          'aman sementara dan lakukan penambalan aspal.',
+    ),
     comments: [
       ReportComment(
         author: 'Dewi',
@@ -28,6 +39,41 @@ final demoReports = <CityReport>[
         createdAt: DateTime.now().subtract(const Duration(minutes: 20)),
       ),
     ],
+  ),
+  CityReport(
+    id: 'report-6',
+    title: 'Saluran air tersumbat sampah plastik',
+    description:
+        'Mulut drainase di pinggir jalan tertutup tumpukan plastik dan daun '
+        'kering sehingga air mulai meluap saat hujan ringan.',
+    category: 'Banjir & Drainase',
+    address: 'Jl. Braga, Bandung',
+    latitude: -6.9175,
+    longitude: 107.6092,
+    createdAt: DateTime.now().subtract(const Duration(hours: 6)),
+    votes: 15,
+    status: ReportStatus.inProgress,
+    severity: 4,
+    assignment: OfficerAssignment(
+      officerId: 'user-petugas-1',
+      officerName: 'Dimas Wijaya',
+      assignedByName: 'Budi Santoso',
+      assignedAt: DateTime.now().subtract(const Duration(hours: 4)),
+      acceptedAt: DateTime.now().subtract(const Duration(hours: 3, minutes: 40)),
+      startedAt: DateTime.now().subtract(const Duration(hours: 3)),
+      submittedAt: DateTime.now().subtract(const Duration(hours: 1, minutes: 30)),
+      priority: AssignmentPriority.high,
+      status: AssignmentStatus.needsRevision,
+      operatorInstruction:
+          'Bersihkan sumbatan pada mulut gorong-gorong dan pastikan aliran air lancar.',
+      outcome: OfficerWorkOutcome.resolved,
+      officerNote:
+          'Sampah plastik dan endapan lumpur di mulut saluran telah diangkat.',
+      revisionNote:
+          'Foto bukti terlalu jauh dan gelap. Mohon unggah foto jarak dekat '
+          'yang memperlihatkan aliran saluran setelah dibersihkan.',
+    ),
+    comments: const [],
   ),
   CityReport(
     id: 'report-2',
@@ -76,6 +122,22 @@ final demoReports = <CityReport>[
     votes: 12,
     status: ReportStatus.done,
     severity: 3,
+    assignment: OfficerAssignment(
+      officerId: 'user-petugas-1',
+      officerName: 'Dimas Wijaya',
+      assignedByName: 'Budi Santoso',
+      assignedAt: DateTime.now().subtract(const Duration(days: 2)),
+      acceptedAt: DateTime.now().subtract(const Duration(days: 1, hours: 22)),
+      startedAt: DateTime.now().subtract(const Duration(days: 1, hours: 20)),
+      submittedAt: DateTime.now().subtract(const Duration(days: 1, hours: 18)),
+      priority: AssignmentPriority.medium,
+      status: AssignmentStatus.verified,
+      operatorInstruction:
+          'Cek panel listrik dan ganti lampu PJU yang padam di area halte.',
+      outcome: OfficerWorkOutcome.resolved,
+      officerNote:
+          'Dua unit lampu PJU diganti modul LED baru dan diuji menyala normal.',
+    ),
     comments: const [],
   ),
   CityReport(
@@ -92,6 +154,22 @@ final demoReports = <CityReport>[
     votes: 9,
     status: ReportStatus.cannotResolve,
     severity: 3,
+    assignment: OfficerAssignment(
+      officerId: 'user-petugas-1',
+      officerName: 'Dimas Wijaya',
+      assignedByName: 'Budi Santoso',
+      assignedAt: DateTime.now().subtract(const Duration(days: 3)),
+      acceptedAt: DateTime.now().subtract(const Duration(days: 2, hours: 20)),
+      startedAt: DateTime.now().subtract(const Duration(days: 2, hours: 18)),
+      submittedAt: DateTime.now().subtract(const Duration(days: 2, hours: 15)),
+      priority: AssignmentPriority.low,
+      status: AssignmentStatus.verified,
+      operatorInstruction: 'Periksa kerusakan struktur trotoar di lokasi.',
+      outcome: OfficerWorkOutcome.constrained,
+      officerNote:
+          'Kerusakan dipicu galian utilitas bawah tanah berizin; perbaikan '
+          'permanen menunggu kontraktor utilitas selesai bekerja.',
+    ),
     comments: const [],
   ),
 ];

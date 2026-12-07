@@ -1,9 +1,8 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../app/design_tokens.dart';
 import '../models/city_report.dart';
+import 'platform_image.dart';
 import 'report_status_style.dart';
 
 /// Compact report card following `design.md` Section 5:
@@ -166,8 +165,8 @@ class _ReportThumbnail extends StatelessWidget {
         width: 88,
         height: 88,
         child: report.photoPath != null
-            ? Image.file(
-                File(report.photoPath!),
+            ? PlatformImage(
+                path: report.photoPath!,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => _placeholder(c),
               )

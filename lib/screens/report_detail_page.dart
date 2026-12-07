@@ -1,11 +1,10 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../app/design_tokens.dart';
 import '../models/city_report.dart';
 import '../state/citizen_store.dart';
 import '../widgets/empty_state_view.dart';
+import '../widgets/platform_image.dart';
 import '../widgets/report_status_style.dart';
 
 class ReportDetailPage extends StatefulWidget {
@@ -491,8 +490,8 @@ class _ReportPhoto extends StatelessWidget {
     return AspectRatio(
       aspectRatio: 16 / 9,
       child: report.photoPath != null
-          ? Image.file(
-              File(report.photoPath!),
+          ? PlatformImage(
+              path: report.photoPath!,
               width: double.infinity,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => _placeholder(c),

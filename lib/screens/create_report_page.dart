@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -9,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import '../app/design_tokens.dart';
 import '../config/env_config.dart';
 import '../state/citizen_store.dart';
+import '../widgets/platform_image.dart';
 
 class CreateReportPage extends StatefulWidget {
   const CreateReportPage({super.key, required this.store});
@@ -201,7 +200,10 @@ class _CreateReportPageState extends State<CreateReportPage> {
                     : Stack(
                         fit: StackFit.expand,
                         children: [
-                          Image.file(File(_photo!.path), fit: BoxFit.cover),
+                          PlatformImage(
+                            path: _photo!.path,
+                            fit: BoxFit.cover,
+                          ),
                           Positioned(
                             right: 8,
                             top: 8,

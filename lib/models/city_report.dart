@@ -17,6 +17,7 @@ class CityReport {
     this.isUpvoted = false,
     this.photoPath,
     this.severity = 3,
+    this.assignment,
   });
 
   final String id;
@@ -36,6 +37,7 @@ class CityReport {
   final bool isUpvoted;
   final String? photoPath;
   final int severity;
+  final OfficerAssignment? assignment;
 
   CityReport copyWith({
     int? votes,
@@ -47,6 +49,7 @@ class CityReport {
     bool? isUpvoted,
     String? photoPath,
     int? severity,
+    OfficerAssignment? assignment,
   }) {
     return CityReport(
       id: id,
@@ -66,6 +69,7 @@ class CityReport {
       isUpvoted: isUpvoted ?? this.isUpvoted,
       photoPath: photoPath ?? this.photoPath,
       severity: severity ?? this.severity,
+      assignment: assignment ?? this.assignment,
     );
   }
 }
@@ -91,4 +95,102 @@ enum ReportStatus {
   const ReportStatus(this.label);
 
   final String label;
+}
+
+/// Internal field-assignment status managed by Petugas and Operator.
+/// Petugas never changes the public [ReportStatus] directly.
+enum AssignmentStatus {
+  pendingAcceptance('Menunggu Diterima'),
+  accepted('Diterima'),
+  inProgress('Dalam Pengerjaan'),
+  awaitingVerification('Menunggu Verifikasi'),
+  needsRevision('Perlu Revisi'),
+  verified('Terverifikasi');
+
+  const AssignmentStatus(this.label);
+
+  final String label;
+}
+
+enum AssignmentPriority {
+  low('Rendah'),
+  medium('Sedang'),
+  high('Tinggi');
+
+  const AssignmentPriority(this.label);
+
+  final String label;
+}
+
+enum OfficerWorkOutcome {
+  resolved('Selesai Ditangani'),
+  constrained('Kendala di Lapangan');
+
+  const OfficerWorkOutcome(this.label);
+
+  final String label;
+}
+
+class OfficerAssignment {
+  const OfficerAssignment({
+    required this.officerId,
+    required this.officerName,
+    required this.assignedByName,
+    required this.assignedAt,
+    required this.priority,
+    required this.status,
+    this.operatorInstruction = '',
+    this.acceptedAt,
+    this.startedAt,
+    this.submittedAt,
+    this.outcome,
+    this.officerNote = '',
+    this.evidencePhotoPaths = const [],
+    this.revisionNote = '',
+  });
+
+  final String officerId;
+  final String officerName;
+  final String assignedByName;
+  final DateTime assignedAt;
+  final AssignmentPriority priority;
+  final AssignmentStatus status;
+  final String operatorInstruction;
+  final DateTime? acceptedAt;
+  final DateTime? startedAt;
+  final DateTime? submittedAt;
+  final OfficerWorkOutcome? outcome;
+  final String officerNote;
+  final List<String> evidencePhotoPaths;
+  final String revisionNote;
+
+  OfficerAssignment copyWith({
+    AssignmentPriority? priority,
+    AssignmentStatus? status,
+    String? operatorInstruction,
+    DateTime? acceptedAt,
+    DateTime? startedAt,
+    DateTime? submittedAt,
+    OfficerWorkOutcome? outcome,
+    String? officerNote,
+    List<String>? evidencePhotoPaths,
+    String? revisionNote,
+  }) {
+    return OfficerAssignment(
+      officerId: officerId,
+      officerName: officerName,
+      assignedByName: assignedByName,
+      assignedAt: assignedAt,
+      priority: priority ?? this.priority,
+      status: status ?? this.status,
+      operatorInstruction: operatorInstruction ?? this.operatorInstruction,
+      acceptedAt: acceptedAt ?? this.acceptedAt,
+      startedAt: startedAt ?? this.startedAt,
+      submittedAt: submittedAt ?? this.submittedAt,
+      outcome: outcome ?? this.outcome,
+      officerNote: officerNote ?? this.officerNote,
+      evidencePhotoPaths: evidencePhotoPaths ?? this.evidencePhotoPaths,
+      revisionNote: revisionNote ?? this.revisionNote,
+    );
+  }
 }

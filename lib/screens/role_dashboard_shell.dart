@@ -8,6 +8,7 @@ import '../state/citizen_store.dart';
 import '../widgets/empty_state_view.dart';
 import '../widgets/kotaku_bottom_nav_bar.dart';
 import '../widgets/report_card.dart';
+import 'officer_tasks_tab.dart';
 import 'operator_map_tab.dart';
 import 'report_detail_page.dart';
 
@@ -274,21 +275,13 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
         ),
       ],
       UserRole.petugas => [
-        _StatusFilteredReportsTab(
-          title: 'Riwayat Penanganan',
-          subtitle:
-              'Daftar tugas yang telah dikirimkan foto bukti dan catatannya '
-              'kepada Operator.',
+        OfficerTaskHistoryTab(
           store: widget.reportStore,
-          statuses: const {ReportStatus.done, ReportStatus.cannotResolve},
+          officer: widget.user,
         ),
-        _StatusFilteredReportsTab(
-          title: 'Daftar Tugas Lapangan',
-          subtitle:
-              'Alur internal: Menunggu Diterima, Diterima, Dalam Pengerjaan, '
-              'Menunggu Verifikasi, Perlu Revisi, dan Terverifikasi.',
+        OfficerTaskListTab(
           store: widget.reportStore,
-          statuses: const {ReportStatus.inProgress},
+          officer: widget.user,
         ),
         _RoleProfileTab(
           user: widget.user,
