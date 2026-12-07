@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "123456789012",
-    "project_id": "kotaku-lapor-demo",
-    "storage_bucket": "kotaku-lapor-demo.appspot.com"
+    "project_number": "763077245375",
+    "project_id": "mmpkotaku",
+    "storage_bucket": "mmpkotaku.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:123456789012:android:abcdef1234567890",
+        "mobilesdk_app_id": "1:763077245375:android:dcc6e6546d2eff588c890a",
         "android_client_info": {
           "package_name": "com.example.mmp_project"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDemoKeyForKotaKuLaporApp123456"
+          "current_key": "AIzaSyDk43q8fwykTk6Yd7MyRon1zKuK4D2Ql8A"
         }
       ],
       "services": {
