@@ -24,6 +24,8 @@ class _RegisterPageState extends State<RegisterPage> {
   late final TextEditingController _emailController;
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final _passwordFocusNode = FocusNode();
+  final _confirmPasswordFocusNode = FocusNode();
 
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
@@ -44,44 +46,72 @@ class _RegisterPageState extends State<RegisterPage> {
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _passwordFocusNode.dispose();
+    _confirmPasswordFocusNode.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (_submitting) return;
-    FocusScope.of(context).unfocus();
     setState(() => _errorMessage = null);
 
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-
-    setState(() => _submitting = true);
-    await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
-
-    final result = widget.authStore.registerCitizen(
-      name: _nameController.text,
-      email: _emailController.text,
-      password: _passwordController.text,
-    );
-
-    if (!mounted) return;
-    if (result.isSuccess) {
-      _passwordController.clear();
-      _confirmPasswordController.clear();
-      final messenger = ScaffoldMessenger.of(context);
-      Navigator.of(context).pop();
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Akun Warga berhasil dibuat.'),
-        ),
-      );
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      final nameValid = AuthValidator.validateName(_nameController.text) == null;
+      final emailValid =
+          AuthValidator.validateEmail(_emailController.text) == null;
+      if (nameValid && emailValid) {
+        final pwError = AuthValidator.validateRegistrationPassword(
+          _passwordController.text,
+          name: _nameController.text,
+          email: _emailController.text,
+        );
+        if (pwError != null) {
+          _passwordFocusNode.requestFocus();
+        } else if (_confirmPasswordController.text != _passwordController.text) {
+          _confirmPasswordFocusNode.requestFocus();
+        }
+      }
       return;
     }
 
-    setState(() {
-      _submitting = false;
-      _errorMessage = result.message;
-    });
+    FocusScope.of(context).unfocus();
+    setState(() => _submitting = true);
+    try {
+      final result = await widget.authStore.registerCitizenAsync(
+        name: _nameController.text,
+        email: _emailController.text,
+        password: _passwordController.text,
+      );
+
+      if (!mounted) return;
+      if (result.isSuccess) {
+        _passwordController.clear();
+        _confirmPasswordController.clear();
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.of(context).pop();
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Akun Warga berhasil dibuat.'),
+          ),
+        );
+        return;
+      }
+
+      setState(() {
+        _submitting = false;
+        _errorMessage = result.message;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _errorMessage = 'Gagal mendaftar: $error';
+      });
+    } finally {
+      if (mounted && _submitting) {
+        setState(() => _submitting = false);
+      }
+    }
   }
 
   @override
@@ -122,7 +152,7 @@ class _RegisterPageState extends State<RegisterPage> {
                               TextFormField(
                                 key: const ValueKey('register-name-input'),
                                 controller: _nameController,
-                                enabled: !_submitting,
+                                readOnly: _submitting,
                                 maxLength: AuthValidator.maxNameLength,
                                 textCapitalization: TextCapitalization.words,
                                 textInputAction: TextInputAction.next,
@@ -139,7 +169,7 @@ class _RegisterPageState extends State<RegisterPage> {
                               TextFormField(
                                 key: const ValueKey('register-email-input'),
                                 controller: _emailController,
-                                enabled: !_submitting,
+                                readOnly: _submitting,
                                 maxLength: AuthValidator.maxEmailLength,
                                 keyboardType: TextInputType.emailAddress,
                                 textInputAction: TextInputAction.next,
@@ -158,7 +188,8 @@ class _RegisterPageState extends State<RegisterPage> {
                               TextFormField(
                                 key: const ValueKey('register-password-input'),
                                 controller: _passwordController,
-                                enabled: !_submitting,
+                                focusNode: _passwordFocusNode,
+                                readOnly: _submitting,
                                 maxLength: AuthValidator.maxPasswordLength,
                                 obscureText: _obscurePassword,
                                 autocorrect: false,
@@ -208,7 +239,8 @@ class _RegisterPageState extends State<RegisterPage> {
                                   'register-confirm-password-input',
                                 ),
                                 controller: _confirmPasswordController,
-                                enabled: !_submitting,
+                                focusNode: _confirmPasswordFocusNode,
+                                readOnly: _submitting,
                                 maxLength: AuthValidator.maxPasswordLength,
                                 obscureText: _obscureConfirmPassword,
                                 autocorrect: false,

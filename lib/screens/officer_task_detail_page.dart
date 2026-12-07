@@ -530,6 +530,7 @@ class _InitialReportPhoto extends StatelessWidget {
               path: report.photoPath!,
               width: double.infinity,
               fit: BoxFit.cover,
+              cacheWidth: 1080,
               errorBuilder: (_, _, _) => _placeholder(c),
             )
           : _placeholder(c),
@@ -838,6 +839,7 @@ class _EvidencePhotoThumb extends StatelessWidget {
           child: PlatformImage(
             path: path,
             fit: BoxFit.cover,
+            cacheWidth: 312,
             errorBuilder: (_, _, _) => Center(
               child: Padding(
                 padding: const EdgeInsets.all(8),

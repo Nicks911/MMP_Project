@@ -68,60 +68,62 @@ class KotaKuBottomNavBar extends StatelessWidget {
     final c = KotaKuColors.of(context);
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
-    return SizedBox(
-      height: _barHeight + _protrusion + bottomInset,
-      child: Stack(
-        alignment: Alignment.topCenter,
-        children: [
-          Positioned(
-            top: _protrusion,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: c.surface,
-                border: Border(top: BorderSide(color: c.border, width: 1)),
-              ),
-              child: Padding(
-                padding: EdgeInsets.only(
-                  left: 6,
-                  right: 6,
-                  bottom: bottomInset,
+    return RepaintBoundary(
+      child: SizedBox(
+        height: _barHeight + _protrusion + bottomInset,
+        child: Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            Positioned(
+              top: _protrusion,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  border: Border(top: BorderSide(color: c.border, width: 1)),
                 ),
-                child: SizedBox(
-                  height: _barHeight,
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < leftItems.length; i++)
-                        Expanded(
-                          child: _SideNavButton(
-                            item: leftItems[i],
-                            selected: selectedSideIndex == i,
-                            onTap: () => onSideSelected(i),
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: 6,
+                    right: 6,
+                    bottom: bottomInset,
+                  ),
+                  child: SizedBox(
+                    height: _barHeight,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < leftItems.length; i++)
+                          Expanded(
+                            child: _SideNavButton(
+                              item: leftItems[i],
+                              selected: selectedSideIndex == i,
+                              onTap: () => onSideSelected(i),
+                            ),
                           ),
-                        ),
-                      const SizedBox(width: _buttonSize + 18),
-                      for (var i = 0; i < rightItems.length; i++)
-                        Expanded(
-                          child: _SideNavButton(
-                            item: rightItems[i],
-                            selected:
-                                selectedSideIndex == leftItems.length + i,
-                            onTap: () => onSideSelected(leftItems.length + i),
+                        const SizedBox(width: _buttonSize + 18),
+                        for (var i = 0; i < rightItems.length; i++)
+                          Expanded(
+                            child: _SideNavButton(
+                              item: rightItems[i],
+                              selected:
+                                  selectedSideIndex == leftItems.length + i,
+                              onTap: () => onSideSelected(leftItems.length + i),
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          Positioned(
-            top: 0,
-            child: _CenterActionButton(action: centerAction),
-          ),
-        ],
+            Positioned(
+              top: 0,
+              child: _CenterActionButton(action: centerAction),
+            ),
+          ],
+        ),
       ),
     );
   }

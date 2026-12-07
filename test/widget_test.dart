@@ -213,4 +213,87 @@ void main() {
     expect(find.byType(LoginPage), findsOneWidget);
     authStore.dispose();
   });
+
+  testWidgets('password input stays editable after invalid or wrong login password', (
+    tester,
+  ) async {
+    final authStore = AuthStore(hashIterations: 100);
+    await tester.pumpWidget(KotaKuApp(authStore: authStore));
+    await tester.pumpAndSettle();
+
+    // 1. Short/invalid password format
+    await _loginWithCredentials(
+      tester,
+      email: 'warga@kotaku.id',
+      password: '123',
+    );
+    expect(find.text('Kata sandi minimal 8 karakter.'), findsOneWidget);
+
+    // 2. Wrong password (8+ chars, fails verification)
+    await _loginWithCredentials(
+      tester,
+      email: 'warga@kotaku.id',
+      password: 'WrongPassword1',
+    );
+    expect(find.byKey(const ValueKey('auth-error-banner')), findsOneWidget);
+    expect(find.byType(LoginPage), findsOneWidget);
+
+    // 3. Password input remains editable and succeeds on valid password
+    await _loginWithCredentials(
+      tester,
+      email: 'warga@kotaku.id',
+      password: 'Warga#2026',
+    );
+    expect(find.byType(CitizenShell), findsOneWidget);
+    authStore.dispose();
+  });
+
+  testWidgets('register password inputs stay editable after mismatched password', (
+    tester,
+  ) async {
+    final authStore = AuthStore(hashIterations: 100);
+    await tester.pumpWidget(KotaKuApp(authStore: authStore));
+    await tester.pumpAndSettle();
+
+    final openRegister = find.byKey(const ValueKey('open-register-button'));
+    await tester.ensureVisible(openRegister);
+    await tester.tap(openRegister);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('register-name-input')),
+      'Budi Santoso',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('register-email-input')),
+      'budi@kotaku.id',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('register-password-input')),
+      'KotaKuPass123',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('register-confirm-password-input')),
+      'Mismatch123',
+    );
+
+    final registerSubmit = find.byKey(const ValueKey('register-submit-button'));
+    await tester.ensureVisible(registerSubmit);
+    await tester.tap(registerSubmit);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Konfirmasi kata sandi tidak cocok.'), findsOneWidget);
+
+    // Correct confirm password and verify it can still be edited and submitted
+    await tester.enterText(
+      find.byKey(const ValueKey('register-confirm-password-input')),
+      'KotaKuPass123',
+    );
+    await tester.ensureVisible(registerSubmit);
+    await tester.tap(registerSubmit);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CitizenShell), findsOneWidget);
+    authStore.dispose();
+  });
 }

@@ -111,6 +111,12 @@ final List<DemoCredentialPreview> demoCredentialPreviews = List.unmodifiable(
   ),
 );
 
+/// Sanitized user list for Admin account overview before async PBKDF2 hashing
+/// completes.
+final List<AppUser> demoAccountUsers = List.unmodifiable(
+  _demoSeeds.map((seed) => seed.user),
+);
+
 /// Builds the initial hardcoded account registry with unique CSPRNG salts and
 /// PBKDF2-HMAC-SHA256 hashes (no plaintext passwords retained in the store).
 Map<String, AuthAccountRecord> createDemoAuthRecords({
@@ -121,6 +127,29 @@ Map<String, AuthAccountRecord> createDemoAuthRecords({
     final normalizedEmail = AuthValidator.normalizeEmail(seed.user.email);
     final salt = PasswordHasher.generateSalt();
     final hash = PasswordHasher.hashPassword(
+      password: seed.password,
+      salt: salt,
+      iterations: hashIterations,
+    );
+    records[normalizedEmail] = AuthAccountRecord(
+      user: seed.user,
+      salt: salt,
+      passwordHash: hash,
+    );
+  }
+  return records;
+}
+
+/// Asynchronous version of [createDemoAuthRecords] that offloads PBKDF2
+/// hashing to a background isolate on native platforms so startup never janks.
+Future<Map<String, AuthAccountRecord>> createDemoAuthRecordsAsync({
+  int hashIterations = PasswordHasher.defaultIterations,
+}) async {
+  final records = <String, AuthAccountRecord>{};
+  for (final seed in _demoSeeds) {
+    final normalizedEmail = AuthValidator.normalizeEmail(seed.user.email);
+    final salt = PasswordHasher.generateSalt();
+    final hash = await PasswordHasher.hashPasswordAsync(
       password: seed.password,
       salt: salt,
       iterations: hashIterations,

@@ -500,71 +500,77 @@ class _CitizenMapTab extends StatelessWidget {
         final reports = store.reports;
         return Stack(
           children: [
-            FlutterMap(
-              options: const MapOptions(
-                initialCenter: LatLng(-6.9147, 107.6098),
-                initialZoom: 14,
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: EnvConfig.osmTileUrl,
-                  userAgentPackageName: 'com.example.mmp_project',
+            RepaintBoundary(
+              child: FlutterMap(
+                options: const MapOptions(
+                  initialCenter: LatLng(-6.9147, 107.6098),
+                  initialZoom: 14,
                 ),
-                MarkerLayer(
-                  markers: reports
-                      .map(
-                        (report) => Marker(
-                          point: LatLng(report.latitude, report.longitude),
-                          width: 48,
-                          height: 48,
-                          alignment: Alignment.topCenter,
-                          child: Semantics(
-                            button: true,
-                            label:
-                                'Laporan ${report.title}, status ${report.status.label}',
-                            child: GestureDetector(
-                              onTap: () => onReportTap(report),
-                              child: Stack(
-                                alignment: Alignment.topCenter,
-                                children: [
-                                  Icon(
-                                    Icons.location_on_rounded,
-                                    color: report.status.color,
-                                    size: 42,
-                                  ),
-                                  Positioned(
-                                    top: 7,
-                                    child: Container(
-                                      width: 18,
-                                      height: 18,
-                                      decoration: const BoxDecoration(
-                                        color: Colors.white,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        reportCategoryIcon(report.category),
-                                        size: 12,
-                                        color: report.status.color,
+                children: [
+                  TileLayer(
+                    urlTemplate: EnvConfig.osmTileUrl,
+                    userAgentPackageName: 'com.example.mmp_project',
+                    panBuffer: 0,
+                    keepBuffer: 2,
+                    maxNativeZoom: 19,
+                  ),
+                  MarkerLayer(
+                    markers: reports
+                        .map(
+                          (report) => Marker(
+                            key: ValueKey('citizen-map-marker-${report.id}'),
+                            point: LatLng(report.latitude, report.longitude),
+                            width: 48,
+                            height: 48,
+                            alignment: Alignment.topCenter,
+                            child: Semantics(
+                              button: true,
+                              label:
+                                  'Laporan ${report.title}, status ${report.status.label}',
+                              child: GestureDetector(
+                                onTap: () => onReportTap(report),
+                                child: Stack(
+                                  alignment: Alignment.topCenter,
+                                  children: [
+                                    Icon(
+                                      Icons.location_on_rounded,
+                                      color: report.status.color,
+                                      size: 42,
+                                    ),
+                                    Positioned(
+                                      top: 7,
+                                      child: Container(
+                                        width: 18,
+                                        height: 18,
+                                        decoration: const BoxDecoration(
+                                          color: Colors.white,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Icon(
+                                          reportCategoryIcon(report.category),
+                                          size: 12,
+                                          color: report.status.color,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      )
-                      .toList(),
-                ),
-                RichAttributionWidget(
-                  attributions: [
-                    TextSourceAttribution(
-                      '© OpenStreetMap contributors',
-                      onTap: () {},
-                    ),
-                  ],
-                ),
-              ],
+                        )
+                        .toList(),
+                  ),
+                  RichAttributionWidget(
+                    attributions: [
+                      TextSourceAttribution(
+                        '© OpenStreetMap contributors',
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
             if (reports.isEmpty)
               const Center(

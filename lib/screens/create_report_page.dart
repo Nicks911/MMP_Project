@@ -203,6 +203,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
                           PlatformImage(
                             path: _photo!.path,
                             fit: BoxFit.cover,
+                            cacheWidth: 1080,
                           ),
                           Positioned(
                             right: 8,

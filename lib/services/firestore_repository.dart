@@ -1,0 +1,245 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../models/app_user.dart';
+import '../models/city_report.dart';
+
+/// Repository wrapping all Cloud Firestore reads/writes for KotaKu Lapor.
+/// Keeps every operation aligned with `firestore.rules` and `firestore.indexes.json`.
+class FirestoreRepository {
+  FirestoreRepository({FirebaseFirestore? firestore})
+    : _db = firestore ?? FirebaseFirestore.instance;
+
+  final FirebaseFirestore _db;
+
+  CollectionReference<Map<String, dynamic>> get _users =>
+      _db.collection('users');
+  CollectionReference<Map<String, dynamic>> get _reports =>
+      _db.collection('reports');
+  CollectionReference<Map<String, dynamic>> get _assignmentLogs =>
+      _db.collection('assignment_logs');
+
+  Future<AppUser?> fetchUserProfile(String uid) async {
+    final doc = await _users.doc(uid).get();
+    final data = doc.data();
+    if (!doc.exists || data == null) return null;
+    return AppUser.fromFirestore(data, id: doc.id);
+  }
+
+  Future<void> createUserProfile(AppUser user) async {
+    await _users
+        .doc(user.id)
+        .set(user.toFirestore(includeCreatedAt: true));
+  }
+
+  Stream<List<AppUser>> watchAllUsers() {
+    return _users.snapshots().map((snapshot) {
+      final users = snapshot.docs
+          .map((doc) => AppUser.fromFirestore(doc.data(), id: doc.id))
+          .toList();
+      users.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return users;
+    });
+  }
+
+  Stream<List<CityReport>> watchReports({String? currentUserId}) {
+    return _reports
+        .orderBy('isPinned', descending: true)
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map(
+                (doc) => CityReport.fromFirestore(
+                  doc.data(),
+                  id: doc.id,
+                  currentUserId: currentUserId,
+                ),
+              )
+              .toList(),
+        );
+  }
+
+  Future<Set<String>> fetchUpvotedReportIds({
+    required List<String> reportIds,
+    required String userId,
+  }) async {
+    if (reportIds.isEmpty || userId.isEmpty) return const {};
+    final checks = await Future.wait(
+      reportIds.map((reportId) async {
+        try {
+          final snap = await _reports
+              .doc(reportId)
+              .collection('upvotes')
+              .doc(userId)
+              .get();
+          return snap.exists ? reportId : null;
+        } catch (_) {
+          return null;
+        }
+      }),
+    );
+    return checks.whereType<String>().toSet();
+  }
+
+  Future<List<ReportComment>> fetchComments(String reportId) async {
+    final snapshot = await _reports
+        .doc(reportId)
+        .collection('comments')
+        .orderBy('createdAt')
+        .get();
+    return snapshot.docs
+        .map((doc) => ReportComment.fromFirestore(doc.data(), id: doc.id))
+        .toList();
+  }
+
+  Stream<List<ReportComment>> watchComments(String reportId) {
+    return _reports
+        .doc(reportId)
+        .collection('comments')
+        .orderBy('createdAt')
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map(
+                (doc) => ReportComment.fromFirestore(doc.data(), id: doc.id),
+              )
+              .toList(),
+        );
+  }
+
+  Future<String> createReport(CityReport report) async {
+    final docRef = report.id.isEmpty ? _reports.doc() : _reports.doc(report.id);
+    final toSave = CityReport(
+      id: docRef.id,
+      authorId: report.authorId,
+      authorName: report.authorName,
+      title: report.title,
+      description: report.description,
+      category: report.category,
+      address: report.address,
+      latitude: report.latitude,
+      longitude: report.longitude,
+      createdAt: report.createdAt,
+      updatedAt: report.updatedAt ?? report.createdAt,
+      votes: 0,
+      comments: const [],
+      commentsCount: 0,
+      status: ReportStatus.reported,
+      isMine: true,
+      isAnonymous: report.isAnonymous,
+      isPinned: false,
+      isDeleted: false,
+      photoPath: report.photoPath,
+      severity: report.severity,
+    );
+    await docRef.set(toSave.toFirestore());
+    return docRef.id;
+  }
+
+  Future<void> toggleUpvote({
+    required String reportId,
+    required String userId,
+    required bool currentlyUpvoted,
+  }) async {
+    final reportRef = _reports.doc(reportId);
+    final upvoteRef = reportRef.collection('upvotes').doc(userId);
+    final batch = _db.batch();
+
+    if (currentlyUpvoted) {
+      batch.delete(upvoteRef);
+      batch.update(reportRef, {'votes': FieldValue.increment(-1)});
+    } else {
+      batch.set(upvoteRef, {
+        'userId': userId,
+        'createdAt': Timestamp.now(),
+      });
+      batch.update(reportRef, {'votes': FieldValue.increment(1)});
+    }
+
+    await batch.commit();
+  }
+
+  Future<void> addComment({
+    required String reportId,
+    required String authorId,
+    required String authorName,
+    required String message,
+  }) async {
+    final reportRef = _reports.doc(reportId);
+    final commentRef = reportRef.collection('comments').doc();
+    final comment = ReportComment(
+      id: commentRef.id,
+      authorId: authorId,
+      author: authorName,
+      message: message,
+      createdAt: DateTime.now(),
+    );
+
+    final batch = _db.batch();
+    batch.set(commentRef, comment.toFirestore());
+    batch.update(reportRef, {
+      'commentsCount': FieldValue.increment(1),
+      'lastCommentId': commentRef.id,
+    });
+    await batch.commit();
+  }
+
+  Future<void> deleteReport(String reportId) async {
+    await _reports.doc(reportId).delete();
+  }
+
+  /// Petugas Stage 1 / Stage 2: updates only `assignment` and `updatedAt`.
+  /// Public `status` is never touched.
+  Future<void> updateOfficerAssignment({
+    required String reportId,
+    required OfficerAssignment assignment,
+  }) async {
+    await _reports.doc(reportId).update({
+      'assignment': assignment.toFirestore(),
+      'updatedAt': Timestamp.now(),
+    });
+  }
+
+  /// Petugas Stage 3: atomically updates `assignment` (without touching public
+  /// `status`) and writes a detailed submission log to `assignment_logs`.
+  Future<void> submitOfficerReport({
+    required CityReport report,
+    required OfficerAssignment assignment,
+  }) async {
+    final reportRef = _reports.doc(report.id);
+    final logRef = _assignmentLogs.doc();
+    final log = AssignmentLog(
+      id: logRef.id,
+      reportId: report.id,
+      reportTitle: report.title,
+      reportAddress: report.address,
+      officerId: assignment.officerId,
+      officerName: assignment.officerName,
+      outcome: assignment.outcome ?? OfficerWorkOutcome.resolved,
+      officerNote: assignment.officerNote,
+      evidencePhotoPaths: assignment.evidencePhotoPaths,
+      assignmentStatus: assignment.status,
+      submittedAt: assignment.submittedAt ?? DateTime.now(),
+    );
+
+    final batch = _db.batch();
+    batch.update(reportRef, {
+      'assignment': assignment.toFirestore(),
+      'updatedAt': Timestamp.now(),
+    });
+    batch.set(logRef, log.toFirestore());
+    await batch.commit();
+  }
+
+  Stream<List<AssignmentLog>> watchOfficerLogs(String officerId) {
+    return _assignmentLogs
+        .where('officerId', isEqualTo: officerId)
+        .orderBy('submittedAt', descending: true)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => AssignmentLog.fromFirestore(doc.data(), id: doc.id))
+              .toList(),
+        );
+  }
+}

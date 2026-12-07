@@ -29,8 +29,10 @@ class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _passwordFocusNode = FocusNode();
 
   bool _obscurePassword = true;
+  bool _submitting = false;
   String? _errorMessage;
   AuthStatus? _errorStatus;
   Timer? _lockoutTimer;
@@ -50,6 +52,7 @@ class _LoginPageState extends State<LoginPage> {
     _lockoutTimer?.cancel();
     _emailController.dispose();
     _passwordController.dispose();
+    _passwordFocusNode.dispose();
     super.dispose();
   }
 
@@ -100,34 +103,56 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  void _submit() {
-    FocusScope.of(context).unfocus();
+  Future<void> _submit() async {
+    if (_submitting) return;
     setState(() {
       _errorMessage = null;
       _errorStatus = null;
     });
 
     if (!(_formKey.currentState?.validate() ?? false)) {
+      if (AuthValidator.validateEmail(_emailController.text) == null &&
+          AuthValidator.validateLoginPassword(_passwordController.text) !=
+              null) {
+        _passwordFocusNode.requestFocus();
+      }
       return;
     }
 
-    final result = widget.authStore.login(
-      email: _emailController.text,
-      password: _passwordController.text,
-    );
+    FocusScope.of(context).unfocus();
+    setState(() => _submitting = true);
+    try {
+      final result = await widget.authStore.loginAsync(
+        email: _emailController.text,
+        password: _passwordController.text,
+      );
 
-    if (!mounted) return;
-    if (result.isSuccess) {
-      _passwordController.clear();
-      return;
-    }
+      if (!mounted) return;
+      if (result.isSuccess) {
+        _passwordController.clear();
+        setState(() => _submitting = false);
+        return;
+      }
 
-    setState(() {
-      _errorMessage = result.message;
-      _errorStatus = result.status;
-    });
-    if (result.status == AuthStatus.lockedOut) {
-      _startLockoutTicker();
+      setState(() {
+        _submitting = false;
+        _errorMessage = result.message;
+        _errorStatus = result.status;
+      });
+      if (result.status == AuthStatus.lockedOut) {
+        _startLockoutTicker();
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _errorMessage = 'Gagal memproses login: $error';
+        _errorStatus = AuthStatus.validationError;
+      });
+    } finally {
+      if (mounted && _submitting) {
+        setState(() => _submitting = false);
+      }
     }
   }
 
@@ -287,6 +312,8 @@ class _LoginPageState extends State<LoginPage> {
                               TextFormField(
                                 key: const ValueKey('login-password-input'),
                                 controller: _passwordController,
+                                focusNode: _passwordFocusNode,
+                                readOnly: _submitting,
                                 maxLength: AuthValidator.maxPasswordLength,
                                 obscureText: _obscurePassword,
                                 autocorrect: false,
@@ -295,7 +322,7 @@ class _LoginPageState extends State<LoginPage> {
                                 textInputAction: TextInputAction.done,
                                 autofillHints: const [AutofillHints.password],
                                 onFieldSubmitted: (_) {
-                                  if (!isLockedOut) _submit();
+                                  if (!isLockedOut && !_submitting) _submit();
                                 },
                                 decoration: InputDecoration(
                                   labelText: 'Kata Sandi',
@@ -355,12 +382,22 @@ class _LoginPageState extends State<LoginPage> {
                               const SizedBox(height: 14),
                               FilledButton(
                                 key: const ValueKey('login-submit-button'),
-                                onPressed: isLockedOut ? null : _submit,
-                                child: Text(
-                                  isLockedOut
-                                      ? 'Tunggu $lockoutSeconds dtk'
-                                      : 'Masuk',
-                                ),
+                                onPressed:
+                                    (isLockedOut || _submitting) ? null : _submit,
+                                child: _submitting
+                                    ? SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: c.onPrimary,
+                                        ),
+                                      )
+                                    : Text(
+                                        isLockedOut
+                                            ? 'Tunggu $lockoutSeconds dtk'
+                                            : 'Masuk',
+                                      ),
                               ),
                               const SizedBox(height: 12),
                               GoogleAuthSection(

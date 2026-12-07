@@ -229,6 +229,7 @@ class OfficerSubmissionLogCard extends StatelessWidget {
                         child: PlatformImage(
                           path: path,
                           fit: BoxFit.cover,
+                          cacheWidth: 276,
                           errorBuilder: (_, _, _) => Center(
                             child: Padding(
                               padding: const EdgeInsets.all(6),
@@ -304,6 +305,7 @@ class OfficerSubmissionLogCard extends StatelessWidget {
                 child: PlatformImage(
                   path: path,
                   fit: BoxFit.contain,
+                  cacheWidth: 1080,
                   errorBuilder: (_, _, _) => Center(
                     child: Text(
                       path.split(RegExp(r'[/\\]')).last,

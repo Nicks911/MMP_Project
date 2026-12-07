@@ -25,6 +25,12 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
   final _commentController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    widget.store.loadComments(widget.reportId);
+  }
+
+  @override
   void dispose() {
     _commentController.dispose();
     super.dispose();
@@ -68,7 +74,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                   ),
                   if (report.isMine &&
                       report.status == ReportStatus.reported &&
-                      report.comments.isEmpty)
+                      report.effectiveCommentsCount == 0)
                     PopupMenuItem(
                       value: 'delete',
                       child: ListTile(
@@ -266,7 +272,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                               ),
                             ),
                             child: Text(
-                              '${report.comments.length}',
+                              '${report.effectiveCommentsCount}',
                               style: TextStyle(
                                 color: c.textSecondary,
                                 fontSize: 12,
@@ -494,6 +500,7 @@ class _ReportPhoto extends StatelessWidget {
               path: report.photoPath!,
               width: double.infinity,
               fit: BoxFit.cover,
+              cacheWidth: 1080,
               errorBuilder: (_, _, _) => _placeholder(c),
             )
           : _placeholder(c),

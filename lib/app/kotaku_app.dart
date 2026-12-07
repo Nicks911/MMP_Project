@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import '../models/app_user.dart';
@@ -16,9 +19,10 @@ const canvas = Color(0xFFF7F9FB);
 const border = Color(0xFFD8E0E8);
 
 class KotaKuApp extends StatefulWidget {
-  const KotaKuApp({super.key, this.authStore});
+  const KotaKuApp({super.key, this.authStore, this.useFirebase});
 
   final AuthStore? authStore;
+  final bool? useFirebase;
 
   @override
   State<KotaKuApp> createState() => _KotaKuAppState();
@@ -30,14 +34,20 @@ class _KotaKuAppState extends State<KotaKuApp> {
   late final CitizenStore _citizenStore;
   ThemeMode _themeMode = ThemeMode.system;
 
+  bool get _firebaseEnabled => widget.useFirebase ?? Firebase.apps.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
     _ownsAuthStore = widget.authStore == null;
-    _authStore = widget.authStore ?? AuthStore();
-    _citizenStore = CitizenStore();
+    _authStore =
+        widget.authStore ?? AuthStore(useFirebase: _firebaseEnabled);
+    _citizenStore = CitizenStore(useFirebase: _firebaseEnabled);
     _authStore.addListener(_syncActiveUser);
     _syncActiveUser();
+    if (_firebaseEnabled && widget.authStore == null) {
+      unawaited(_authStore.restoreSession());
+    }
   }
 
   @override
@@ -49,7 +59,8 @@ class _KotaKuAppState extends State<KotaKuApp> {
         _authStore.dispose();
       }
       _ownsAuthStore = widget.authStore == null;
-      _authStore = widget.authStore ?? AuthStore();
+      _authStore =
+          widget.authStore ?? AuthStore(useFirebase: _firebaseEnabled);
       _authStore.addListener(_syncActiveUser);
       _syncActiveUser();
     }
@@ -68,7 +79,17 @@ class _KotaKuAppState extends State<KotaKuApp> {
   void _syncActiveUser() {
     final user = _authStore.currentUser;
     if (user != null) {
-      _citizenStore.setActiveUserName(user.name);
+      _citizenStore.syncSession(
+        userId: user.id,
+        userName: user.name,
+        firebaseSession: _authStore.isFirebaseSession,
+      );
+    } else {
+      _citizenStore.syncSession(
+        userId: '',
+        userName: 'Rina Pratama',
+        firebaseSession: false,
+      );
     }
   }
 
