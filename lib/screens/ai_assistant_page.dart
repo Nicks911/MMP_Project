@@ -11,9 +11,14 @@ import '../widgets/empty_state_view.dart';
 /// - Clean chat bubbles: User right (teal `#0F6E6E`, white text), Assistant left (surface, 1px border)
 /// - Sticky bottom input bar with `resizeToAvoidBottomInset: true`
 class AiAssistantPage extends StatefulWidget {
-  const AiAssistantPage({super.key, required this.store});
+  const AiAssistantPage({
+    super.key,
+    required this.store,
+    this.showAppBar = true,
+  });
 
   final CitizenStore store;
+  final bool showAppBar;
 
   @override
   State<AiAssistantPage> createState() => _AiAssistantPageState();
@@ -64,6 +69,20 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       listenable: widget.store,
       builder: (context, _) {
         final messages = widget.store.chatHistory;
+        final content = Column(
+          children: [
+            Expanded(
+              child: messages.isEmpty
+                  ? _buildEmptyState(c)
+                  : _buildChatMessageList(messages, c),
+            ),
+            _buildBottomInputBar(c),
+          ],
+        );
+
+        if (!widget.showAppBar) {
+          return content;
+        }
 
         return Scaffold(
           resizeToAvoidBottomInset: true,
@@ -78,16 +97,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                 ),
             ],
           ),
-          body: Column(
-            children: [
-              Expanded(
-                child: messages.isEmpty
-                    ? _buildEmptyState(c)
-                    : _buildChatMessageList(messages, c),
-              ),
-              _buildBottomInputBar(c),
-            ],
-          ),
+          body: content,
         );
       },
     );
@@ -99,7 +109,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       children: [
         const EmptyStateView(
           icon: Icons.smart_toy_outlined,
-          title: 'Asisten Kota',
+          title: 'Tanya Asisten Kota',
           message:
               'Tanyakan seputar panduan pelaporan masalah kota, kategori layanan, '
               'atau alur penanganan laporan.',

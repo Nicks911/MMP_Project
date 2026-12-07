@@ -26,7 +26,7 @@ class _MyReportsPageState extends State<MyReportsPage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
 
-  static const _tabs = ['Dilaporkan', 'Diproses', 'Selesai', 'Draft'];
+  static const _tabs = ['Semua', 'Dilaporkan', 'Diproses', 'Selesai', 'Draft'];
 
   @override
   void initState() {
@@ -55,8 +55,11 @@ class _MyReportsPageState extends State<MyReportsPage>
               preferredSize: const Size.fromHeight(48),
               child: Container(
                 color: c.surface,
+                width: double.infinity,
                 child: TabBar(
                   controller: _tabController,
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
                   indicatorColor: c.primary,
                   indicatorWeight: 3,
                   labelColor: c.primary,
@@ -81,6 +84,7 @@ class _MyReportsPageState extends State<MyReportsPage>
                 child: TabBarView(
                   controller: _tabController,
                   children: [
+                    _buildReportList(store, null),
                     _buildReportList(store, ReportStatus.reported),
                     _buildReportList(store, ReportStatus.inProgress),
                     _buildCompletedList(store),
@@ -95,22 +99,27 @@ class _MyReportsPageState extends State<MyReportsPage>
     );
   }
 
-  Widget _buildReportList(CitizenStore store, ReportStatus status) {
-    final reports = store.myReports
-        .where((report) => report.status == status)
-        .toList();
+  Widget _buildReportList(CitizenStore store, ReportStatus? status) {
+    final reports = status == null
+        ? store.myReports
+        : store.myReports
+              .where((report) => report.status == status)
+              .toList();
 
     if (reports.isEmpty) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(16, 48, 16, 24),
         children: [
           EmptyStateView(
-            icon: status == ReportStatus.reported
-                ? Icons.campaign_outlined
-                : Icons.engineering_outlined,
-            title: 'Belum ada laporan ${status.label.toLowerCase()}',
-            message:
-                'Laporan Anda yang berstatus ${status.label.toLowerCase()} akan tampil di sini.',
+            icon: status == ReportStatus.inProgress
+                ? Icons.engineering_outlined
+                : Icons.campaign_outlined,
+            title: status == null
+                ? 'Belum ada laporan'
+                : 'Belum ada laporan ${status.label.toLowerCase()}',
+            message: status == null
+                ? 'Laporan yang Anda kirim akan muncul pada daftar ini.'
+                : 'Laporan Anda yang berstatus ${status.label.toLowerCase()} akan tampil di sini.',
           ),
         ],
       );

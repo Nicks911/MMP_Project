@@ -3,10 +3,23 @@ import 'package:flutter/material.dart';
 import '../app/design_tokens.dart';
 import '../models/city_report.dart';
 import '../state/citizen_store.dart';
+import '../widgets/before_after_slider.dart';
 import '../widgets/empty_state_view.dart';
 import '../widgets/platform_image.dart';
 import '../widgets/report_status_style.dart';
+import '../widgets/soft_deleted_block.dart';
 
+/// Report Detail Page matching `design.md` Section 6.2 #9:
+/// - AppBar: back button + 3-dot menu (Share, Export PDF, Flag, Delete if owned)
+/// - Media: main photo or BeforeAfterSlider if verified evidence photos exist
+/// - Badges: StatusBadge, CategoryBadge, SeverityBadge, PinnedBadge
+/// - Title (18 sp), time, reporter name (or Warga Anonim)
+/// - AI Summary 1-line box with left teal accent border
+/// - Description text
+/// - Location block: address, compass direction, 'Petunjuk Arah' button
+/// - Context action bar: Upvote button with count + comments count + Flag
+/// - ReportTimeline with vertical 2 px connecting line
+/// - Comments list with soft-deleted support + sticky comment bar
 class ReportDetailPage extends StatefulWidget {
   const ReportDetailPage({
     super.key,
@@ -23,6 +36,12 @@ class ReportDetailPage extends StatefulWidget {
 
 class _ReportDetailPageState extends State<ReportDetailPage> {
   final _commentController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.loadComments(widget.reportId);
+  }
 
   @override
   void dispose() {
@@ -66,9 +85,17 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                       title: Text('Laporkan konten'),
                     ),
                   ),
+                  const PopupMenuItem(
+                    value: 'pdf',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.picture_as_pdf_outlined),
+                      title: Text('Ekspor PDF'),
+                    ),
+                  ),
                   if (report.isMine &&
                       report.status == ReportStatus.reported &&
-                      report.comments.isEmpty)
+                      report.effectiveCommentsCount == 0)
                     PopupMenuItem(
                       value: 'delete',
                       child: ListTile(
@@ -98,7 +125,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.share_outlined),
-                      title: Text('Bagikan'),
+                      title: Text('Bagikan ke WhatsApp'),
                     ),
                   ),
                 ],
@@ -109,7 +136,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
             child: ListView(
               padding: const EdgeInsets.only(bottom: 28),
               children: [
-                _ReportPhoto(report: report),
+                _buildMediaSection(report),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                   child: Column(
@@ -131,7 +158,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                         report.title,
                         style: TextStyle(
                           color: c.textPrimary,
-                          fontSize: 20,
+                          fontSize: 18,
                           height: 1.3,
                           fontWeight: FontWeight.w600,
                         ),
@@ -184,6 +211,8 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 14),
+                      _AiSummaryBox(report: report),
                       const SizedBox(height: 14),
                       Text(
                         report.description,
@@ -241,6 +270,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                       _ReportTimeline(
                         status: report.status,
                         createdAt: report.createdAt,
+                        assignment: report.assignment,
                       ),
                       const SizedBox(height: KotaKuLayout.sectionGap),
                       Row(
@@ -266,7 +296,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                               ),
                             ),
                             child: Text(
-                              '${report.comments.length}',
+                              '${report.effectiveCommentsCount}',
                               style: TextStyle(
                                 color: c.textSecondary,
                                 fontSize: 12,
@@ -353,6 +383,18 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
     );
   }
 
+  Widget _buildMediaSection(CityReport report) {
+    final evidencePhotos = report.assignment?.evidencePhotoPaths ?? const [];
+    if (evidencePhotos.isNotEmpty && report.photoPath != null) {
+      return BeforeAfterSlider(
+        beforePath: report.photoPath!,
+        afterPath: evidencePhotos.first,
+      );
+    }
+
+    return _ReportPhoto(report: report);
+  }
+
   void _sendComment() {
     final message = _commentController.text.trim();
     if (message.isEmpty) return;
@@ -369,6 +411,8 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
     switch (action) {
       case 'flag':
         await _showFlagDialog(report);
+      case 'pdf':
+        _showMessage('Ekspor PDF berhasil disimulasikan (pdf_export.pdf).');
       case 'delete':
         final confirmed = await showDialog<bool>(
           context: context,
@@ -396,7 +440,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
       case 'appeal':
         await _showAppealDialog();
       case 'share':
-        _showMessage('Fitur berbagi tersedia setelah integrasi aplikasi.');
+        _showMessage('Membuka dialog berbagi ke WhatsApp...');
     }
   }
 
@@ -409,7 +453,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
           title: const Text('Laporkan Konten'),
           content: DropdownButtonFormField<String>(
             initialValue: reason,
-            decoration: const InputDecoration(labelText: 'Alasan'),
+            decoration: const InputDecoration(labelText: 'Alasan Flag'),
             items: ['Spam', 'Hoaks', 'Tidak pantas']
                 .map(
                   (option) =>
@@ -434,7 +478,9 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
       ),
     );
     if (selected != null && mounted) {
-      _showMessage('Flag "${report.title}" dicatat pada mode demo.');
+      _showMessage(
+        'Flag "${report.title}" dicatat untuk ditinjau oleh Operator & Admin.',
+      );
     }
   }
 
@@ -450,7 +496,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
           maxLines: 4,
           maxLength: 300,
           decoration: const InputDecoration(
-            hintText: 'Jelaskan alasan sanggahan...',
+            hintText: 'Jelaskan alasan sanggahan Anda...',
           ),
         ),
         actions: [
@@ -461,20 +507,61 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
           FilledButton(
             onPressed: () =>
                 Navigator.pop(context, controller.text.trim().isNotEmpty),
-            child: const Text('Kirim'),
+            child: const Text('Kirim Sanggahan'),
           ),
         ],
       ),
     );
     controller.dispose();
     if (sent == true && mounted) {
-      _showMessage('Sanggahan dicatat pada mode demo.');
+      _showMessage('Sanggahan berhasil dikirim ke Operator.');
     }
   }
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
+    );
+  }
+}
+
+class _AiSummaryBox extends StatelessWidget {
+  const _AiSummaryBox({required this.report});
+
+  final CityReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: c.primarySoft,
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+        border: Border(
+          left: BorderSide(color: c.primary, width: 3.5),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.auto_awesome_rounded, color: c.primary, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Ringkasan AI: ${report.category} berkeparahan ${report.severity}/5. Kondisi perlu penanganan unit teknis.',
+              style: TextStyle(
+                color: c.textPrimary,
+                fontSize: 13,
+                height: 1.4,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -494,6 +581,7 @@ class _ReportPhoto extends StatelessWidget {
               path: report.photoPath!,
               width: double.infinity,
               fit: BoxFit.cover,
+              cacheWidth: 1080,
               errorBuilder: (_, _, _) => _placeholder(c),
             )
           : _placeholder(c),
@@ -581,50 +669,69 @@ class _LocationCard extends StatelessWidget {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
           children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: c.primarySoft,
-                borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
-              ),
-              child: Icon(
-                Icons.location_on_outlined,
-                color: c.primary,
-                size: 20,
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: c.primarySoft,
+                    borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+                  ),
+                  child: Icon(
+                    Icons.location_on_outlined,
+                    color: c.primary,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Lokasi Laporan',
+                        style: TextStyle(color: c.textMuted, fontSize: 12),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        address,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)} · Timur Laut 45°',
+                        style: TextStyle(
+                          color: c.textMuted,
+                          fontSize: 12,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Lokasi Laporan',
-                    style: TextStyle(color: c.textMuted, fontSize: 12),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    address,
-                    style: TextStyle(
-                      color: c.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Petunjuk arah ke ($latitude, $longitude)'),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}',
-                    style: TextStyle(
-                      color: c.textMuted,
-                      fontSize: 12,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                ],
+                  );
+                },
+                icon: const Icon(Icons.directions_outlined, size: 18),
+                label: const Text('Petunjuk Arah'),
               ),
             ),
           ],
@@ -636,10 +743,15 @@ class _LocationCard extends StatelessWidget {
 
 /// Vertical timeline with 2 px connecting line on the left (`design.md` Section 5).
 class _ReportTimeline extends StatelessWidget {
-  const _ReportTimeline({required this.status, required this.createdAt});
+  const _ReportTimeline({
+    required this.status,
+    required this.createdAt,
+    this.assignment,
+  });
 
   final ReportStatus status;
   final DateTime createdAt;
+  final OfficerAssignment? assignment;
 
   @override
   Widget build(BuildContext context) {
@@ -650,7 +762,7 @@ class _ReportTimeline extends StatelessWidget {
         'Diproses',
         status == ReportStatus.reported
             ? 'Menunggu penugasan Operator'
-            : 'Ditugaskan oleh Operator ke Petugas lapangan',
+            : 'Ditugaskan oleh Operator ke Petugas ${assignment?.officerName ?? 'lapangan'}',
         status != ReportStatus.reported,
       ),
       if (status == ReportStatus.done || status == ReportStatus.cannotResolve)
@@ -754,6 +866,16 @@ class _CommentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
+    final isSoftDeleted =
+        comment.isDeleted || comment.message.contains('<telah dihapus admin>');
+
+    if (isSoftDeleted) {
+      return const Padding(
+        padding: EdgeInsets.all(12),
+        child: SoftDeletedBlock(isCompact: true),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.all(12),
       child: Row(

@@ -45,7 +45,7 @@ class NotificationPage extends StatelessWidget {
                 )
               : ListView.separated(
                   itemCount: notifications.length,
-                  separatorBuilder: (_, __) => Divider(height: 1, color: c.border),
+                  separatorBuilder: (_, _) => Divider(height: 1, color: c.border),
                   itemBuilder: (context, index) {
                     final item = notifications[index];
                     return _NotificationTile(
