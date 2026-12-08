@@ -50,7 +50,8 @@ class _BeforeAfterSliderState extends State<BeforeAfterSlider> {
                 PlatformImage(
                   path: widget.afterPath,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => _buildFallback(c, 'Foto Sesudah'),
+                  cacheWidth: 1080,
+                  errorBuilder: (_, _, _) => _buildFallback(c, 'Foto Sesudah'),
                 ),
 
                 // "Sebelum" / Before image (Clipped to left side of splitX)
@@ -59,7 +60,8 @@ class _BeforeAfterSliderState extends State<BeforeAfterSlider> {
                   child: PlatformImage(
                     path: widget.beforePath,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => _buildFallback(c, 'Foto Sebelum'),
+                    cacheWidth: 1080,
+                    errorBuilder: (_, _, _) => _buildFallback(c, 'Foto Sebelum'),
                   ),
                 ),
 

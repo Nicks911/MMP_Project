@@ -376,36 +376,40 @@ class _ReportsMonitorTab extends StatelessWidget {
       listenable: store,
       builder: (context, _) {
         final reports = store.reports;
-        return ListView(
+        return ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          children: [
-            _RoleHeaderCard(
-              title: title,
-              subtitle: subtitle,
-              accentColor: accentColor,
-            ),
-            const SizedBox(height: 12),
-            if (reports.isEmpty)
-              const EmptyStateView(
+          itemCount: reports.isEmpty ? 2 : reports.length + 1,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _RoleHeaderCard(
+                  title: title,
+                  subtitle: subtitle,
+                  accentColor: accentColor,
+                ),
+              );
+            }
+            if (reports.isEmpty) {
+              return const EmptyStateView(
                 icon: Icons.inbox_outlined,
                 title: 'Belum ada laporan',
                 message: 'Laporan masyarakat yang masuk akan tampil di sini.',
-              )
-            else
-              ...reports.map(
-                (report) => ReportCard(
-                  report: report,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ReportDetailPage(
-                        store: store,
-                        reportId: report.id,
-                      ),
-                    ),
+              );
+            }
+            final report = reports[index - 1];
+            return ReportCard(
+              report: report,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ReportDetailPage(
+                    store: store,
+                    reportId: report.id,
                   ),
                 ),
               ),
-          ],
+            );
+          },
         );
       },
     );
@@ -434,36 +438,40 @@ class _StatusFilteredReportsTab extends StatelessWidget {
         final filtered = store.reports
             .where((report) => statuses.contains(report.status))
             .toList();
-        return ListView(
+        return ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          children: [
-            _RoleHeaderCard(
-              title: title,
-              subtitle: subtitle,
-              accentColor: c.primary,
-            ),
-            const SizedBox(height: 12),
-            if (filtered.isEmpty)
-              const EmptyStateView(
+          itemCount: filtered.isEmpty ? 2 : filtered.length + 1,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _RoleHeaderCard(
+                  title: title,
+                  subtitle: subtitle,
+                  accentColor: c.primary,
+                ),
+              );
+            }
+            if (filtered.isEmpty) {
+              return const EmptyStateView(
                 icon: Icons.assignment_outlined,
                 title: 'Tidak ada laporan',
                 message: 'Belum ada laporan pada antrean ini.',
-              )
-            else
-              ...filtered.map(
-                (report) => ReportCard(
-                  report: report,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ReportDetailPage(
-                        store: store,
-                        reportId: report.id,
-                      ),
-                    ),
+              );
+            }
+            final report = filtered[index - 1];
+            return ReportCard(
+              report: report,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ReportDetailPage(
+                    store: store,
+                    reportId: report.id,
                   ),
                 ),
               ),
-          ],
+            );
+          },
         );
       },
     );
@@ -599,75 +607,79 @@ class _AdminAccountsTab extends StatelessWidget {
       listenable: authStore,
       builder: (context, _) {
         final users = authStore.allUsers;
-        return ListView(
+        return ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          children: [
-            _RoleHeaderCard(
-              title: 'Manajemen Akun (4 Peran)',
-              subtitle:
-                  'Daftar akun aktif dan suspended. Pengubahan peran penuh '
-                  'terhubung ke Firestore pada tahap backend.',
-              accentColor: isDark ? c.primary : UserRole.admin.color,
-            ),
-            const SizedBox(height: 12),
-            ...users.map((user) {
-              final roleColor = isDark ? c.primary : user.role.color;
-              final roleBg = isDark
-                  ? c.primarySoft
-                  : user.role.color.withValues(alpha: 0.12);
+          itemCount: users.length + 1,
+          itemBuilder: (context, index) {
+            if (index == 0) {
               return Padding(
-                padding: const EdgeInsets.only(bottom: KotaKuLayout.cardGap),
-                child: Card(
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _RoleHeaderCard(
+                  title: 'Manajemen Akun (4 Peran)',
+                  subtitle:
+                      'Daftar akun aktif dan suspended. Pengubahan peran penuh '
+                      'terhubung ke Firestore pada tahap backend.',
+                  accentColor: isDark ? c.primary : UserRole.admin.color,
+                ),
+              );
+            }
+            final user = users[index - 1];
+            final roleColor = isDark ? c.primary : user.role.color;
+            final roleBg = isDark
+                ? c.primarySoft
+                : user.role.color.withValues(alpha: 0.12);
+            return Padding(
+              padding: const EdgeInsets.only(bottom: KotaKuLayout.cardGap),
+              child: Card(
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  leading: CircleAvatar(
+                    backgroundColor: roleBg,
+                    child: Icon(user.role.icon, color: roleColor, size: 20),
+                  ),
+                  title: Text(
+                    user.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${user.email} · ${user.role.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: c.textMuted, fontSize: 12),
+                  ),
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
                       vertical: 4,
                     ),
-                    leading: CircleAvatar(
-                      backgroundColor: roleBg,
-                      child: Icon(user.role.icon, color: roleColor, size: 20),
+                    decoration: BoxDecoration(
+                      color: user.isSuspended ? c.dangerSoft : c.primarySoft,
+                      borderRadius: BorderRadius.circular(
+                        KotaKuLayout.radiusChip,
+                      ),
                     ),
-                    title: Text(
-                      user.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    child: Text(
+                      user.isSuspended ? 'Suspended' : 'Aktif',
                       style: TextStyle(
-                        color: c.textPrimary,
-                        fontSize: 15,
+                        color: user.isSuspended ? c.danger : c.primary,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: Text(
-                      '${user.email} · ${user.role.label}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: c.textMuted, fontSize: 12),
-                    ),
-                    trailing: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: user.isSuspended ? c.dangerSoft : c.primarySoft,
-                        borderRadius: BorderRadius.circular(
-                          KotaKuLayout.radiusChip,
-                        ),
-                      ),
-                      child: Text(
-                        user.isSuspended ? 'Suspended' : 'Aktif',
-                        style: TextStyle(
-                          color: user.isSuspended ? c.danger : c.primary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
                       ),
                     ),
                   ),
                 ),
-              );
-            }),
-          ],
+              ),
+            );
+          },
         );
       },
     );
@@ -900,40 +912,35 @@ class _RoleHeaderCard extends StatelessWidget {
     final c = KotaKuColors.of(context);
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 3, color: accentColor),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        color: c.textPrimary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        height: 1.35,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        color: c.textSecondary,
-                        fontSize: 13,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: accentColor, width: 3)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  height: 1.35,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

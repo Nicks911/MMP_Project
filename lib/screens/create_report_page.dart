@@ -42,6 +42,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
   bool _busy = false;
   bool _isAnalyzingAi = false;
   bool _isListeningVoice = false;
+  bool _submitted = false;
 
   static const _categories = [
     'Jalan',
@@ -75,7 +76,9 @@ class _CreateReportPageState extends State<CreateReportPage> {
 
   @override
   void dispose() {
-    _saveCurrentDraft();
+    if (!_submitted) {
+      _saveCurrentDraft();
+    }
     _titleController.dispose();
     _descriptionController.dispose();
     _addressController.dispose();
@@ -99,6 +102,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
           severity: _severity,
           isAnonymous: _anonymous,
         ),
+        notify: false,
       );
     }
   }
@@ -276,6 +280,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
                           PlatformImage(
                             path: _photo!.path,
                             fit: BoxFit.cover,
+                            cacheWidth: 1080,
                           ),
                           Positioned(
                             right: 8,
@@ -345,6 +350,9 @@ class _CreateReportPageState extends State<CreateReportPage> {
               TileLayer(
                 urlTemplate: EnvConfig.osmTileUrl,
                 userAgentPackageName: 'com.example.mmp_project',
+                panBuffer: 0,
+                keepBuffer: 2,
+                maxNativeZoom: 19,
               ),
               if (_location != null)
                 MarkerLayer(
@@ -760,6 +768,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     final location = _location!;
+    _submitted = true;
     widget.store.addReport(
       title: _titleController.text.trim(),
       description: _descriptionController.text.trim(),

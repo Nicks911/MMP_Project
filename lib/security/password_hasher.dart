@@ -1,8 +1,28 @@
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+
+class _Pbkdf2Request {
+  const _Pbkdf2Request({
+    required this.password,
+    required this.salt,
+    required this.iterations,
+  });
+
+  final String password;
+  final String salt;
+  final int iterations;
+}
+
+String _hashPasswordWorker(_Pbkdf2Request request) {
+  return PasswordHasher.hashPassword(
+    password: request.password,
+    salt: request.salt,
+    iterations: request.iterations,
+  );
+}
 
 /// Salted PBKDF2-HMAC-SHA256 password hashing and constant-time verification
 /// for temporary local accounts before Firebase Auth is integrated.
@@ -33,6 +53,22 @@ class PasswordHasher {
     return base64Url.encode(derived);
   }
 
+  static Future<String> hashPasswordAsync({
+    required String password,
+    required String salt,
+    int iterations = defaultIterations,
+  }) {
+    final request = _Pbkdf2Request(
+      password: password,
+      salt: salt,
+      iterations: iterations,
+    );
+    if (kIsWeb || iterations <= 500) {
+      return SynchronousFuture<String>(_hashPasswordWorker(request));
+    }
+    return compute(_hashPasswordWorker, request);
+  }
+
   static bool verifyPassword({
     required String password,
     required String salt,
@@ -45,6 +81,29 @@ class PasswordHasher {
       iterations: iterations,
     );
     return constantTimeEquals(candidateHash, expectedHash);
+  }
+
+  static Future<bool> verifyPasswordAsync({
+    required String password,
+    required String salt,
+    required String expectedHash,
+    int iterations = defaultIterations,
+  }) {
+    if (kIsWeb || iterations <= 500) {
+      return SynchronousFuture<bool>(
+        verifyPassword(
+          password: password,
+          salt: salt,
+          expectedHash: expectedHash,
+          iterations: iterations,
+        ),
+      );
+    }
+    return hashPasswordAsync(
+      password: password,
+      salt: salt,
+      iterations: iterations,
+    ).then((candidateHash) => constantTimeEquals(candidateHash, expectedHash));
   }
 
   /// Compares two strings without short-circuiting to avoid timing leaks.

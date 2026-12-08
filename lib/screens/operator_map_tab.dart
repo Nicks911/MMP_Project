@@ -138,59 +138,68 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
       listenable: widget.store,
       builder: (context, _) {
         final reports = _visibleReports();
+        final counts = <ReportStatus, int>{};
+        for (final report in widget.store.reports) {
+          counts[report.status] = (counts[report.status] ?? 0) + 1;
+        }
         return Stack(
           children: [
-            FlutterMap(
-              mapController: _mapController,
-              options: const MapOptions(
-                initialCenter: _defaultCenter,
-                initialZoom: _defaultZoom,
-                minZoom: 5,
-                maxZoom: 19,
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: EnvConfig.osmTileUrl,
-                  userAgentPackageName: 'com.example.mmp_project',
+            RepaintBoundary(
+              child: FlutterMap(
+                mapController: _mapController,
+                options: const MapOptions(
+                  initialCenter: _defaultCenter,
+                  initialZoom: _defaultZoom,
+                  minZoom: 5,
                   maxZoom: 19,
                 ),
-                if (_userLocation != null)
+                children: [
+                  TileLayer(
+                    urlTemplate: EnvConfig.osmTileUrl,
+                    userAgentPackageName: 'com.example.mmp_project',
+                    maxZoom: 19,
+                    maxNativeZoom: 19,
+                    panBuffer: 0,
+                    keepBuffer: 2,
+                  ),
+                  if (_userLocation != null)
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: _userLocation!,
+                          width: 22,
+                          height: 22,
+                          child: const _UserLocationDot(),
+                        ),
+                      ],
+                    ),
                   MarkerLayer(
                     markers: [
-                      Marker(
-                        point: _userLocation!,
-                        width: 22,
-                        height: 22,
-                        child: const _UserLocationDot(),
+                      for (final report in reports)
+                        Marker(
+                          key: ValueKey('operator-map-marker-${report.id}'),
+                          point: LatLng(report.latitude, report.longitude),
+                          width: 48,
+                          height: 52,
+                          alignment: Alignment.topCenter,
+                          child: _StatusMarker(
+                            report: report,
+                            onTap: () => _showReportSheet(report),
+                          ),
+                        ),
+                    ],
+                  ),
+                  RichAttributionWidget(
+                    alignment: AttributionAlignment.bottomLeft,
+                    attributions: [
+                      TextSourceAttribution(
+                        '© OpenStreetMap contributors',
+                        onTap: () {},
                       ),
                     ],
                   ),
-                MarkerLayer(
-                  markers: [
-                    for (final report in reports)
-                      Marker(
-                        key: ValueKey('operator-map-marker-${report.id}'),
-                        point: LatLng(report.latitude, report.longitude),
-                        width: 48,
-                        height: 52,
-                        alignment: Alignment.topCenter,
-                        child: _StatusMarker(
-                          report: report,
-                          onTap: () => _showReportSheet(report),
-                        ),
-                      ),
-                  ],
-                ),
-                RichAttributionWidget(
-                  alignment: AttributionAlignment.bottomLeft,
-                  attributions: [
-                    TextSourceAttribution(
-                      '© OpenStreetMap contributors',
-                      onTap: () {},
-                    ),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
             Positioned(
               top: 12,
@@ -198,12 +207,7 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
               right: 12,
               child: _StatusFilterBar(
                 selected: _statusFilter,
-                counts: {
-                  for (final status in ReportStatus.values)
-                    status: widget.store.reports
-                        .where((report) => report.status == status)
-                        .length,
-                },
+                counts: counts,
                 total: widget.store.reports.length,
                 onSelected: (status) => setState(() => _statusFilter = status),
               ),
@@ -582,7 +586,7 @@ class _ReportSummarySheet extends StatelessWidget {
                 ),
                 _SheetMeta(
                   icon: Icons.chat_bubble_outline_rounded,
-                  label: '${report.comments.length} komentar',
+                  label: '${report.effectiveCommentsCount} komentar',
                 ),
               ],
             ),

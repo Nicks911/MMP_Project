@@ -209,119 +209,118 @@ class _OfficerTaskCard extends StatelessWidget {
     final assignment = report.assignment!;
     final isRevision = assignment.status == AssignmentStatus.needsRevision;
 
-    return Card(
-      key: ValueKey('officer-task-card-${report.id}'),
-      margin: const EdgeInsets.only(bottom: KotaKuLayout.cardGap),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (isRevision) Container(width: 4, color: c.danger),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(KotaKuLayout.cardPadding),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    return RepaintBoundary(
+      child: Card(
+        key: ValueKey('officer-task-card-${report.id}'),
+        margin: const EdgeInsets.only(bottom: KotaKuLayout.cardGap),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: DecoratedBox(
+            decoration: isRevision
+                ? BoxDecoration(
+                    border: Border(left: BorderSide(color: c.danger, width: 4)),
+                  )
+                : const BoxDecoration(),
+            child: Padding(
+              padding: const EdgeInsets.all(KotaKuLayout.cardPadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
                     children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          AssignmentStatusBadge(status: assignment.status),
-                          AssignmentPriorityBadge(priority: assignment.priority),
-                          StatusBadge(status: report.status),
-                        ],
+                      AssignmentStatusBadge(status: assignment.status),
+                      AssignmentPriorityBadge(priority: assignment.priority),
+                      StatusBadge(status: report.status),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    report.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  if (showSubmissionSummary &&
+                      assignment.officerNote.isNotEmpty) ...[
+                    Text(
+                      assignment.officerNote,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: 13,
+                        height: 1.4,
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        report.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          height: 1.35,
-                        ),
+                    ),
+                    const SizedBox(height: 6),
+                  ] else if (isRevision &&
+                      assignment.revisionNote.isNotEmpty) ...[
+                    Text(
+                      'Revisi: ${assignment.revisionNote}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: c.danger,
+                        fontSize: 13,
+                        height: 1.4,
                       ),
-                      const SizedBox(height: 4),
-                      if (showSubmissionSummary &&
-                          assignment.officerNote.isNotEmpty) ...[
-                        Text(
-                          assignment.officerNote,
-                          maxLines: 2,
+                    ),
+                    const SizedBox(height: 6),
+                  ] else if (assignment.operatorInstruction.isNotEmpty) ...[
+                    Text(
+                      assignment.operatorInstruction,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: 13,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.location_on_outlined,
+                        size: 14,
+                        color: c.textMuted,
+                      ),
+                      const SizedBox(width: 3),
+                      Expanded(
+                        child: Text(
+                          report.address,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: c.textSecondary,
-                            fontSize: 13,
-                            height: 1.4,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                      ] else if (isRevision &&
-                          assignment.revisionNote.isNotEmpty) ...[
-                        Text(
-                          'Revisi: ${assignment.revisionNote}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: c.danger,
-                            fontSize: 13,
-                            height: 1.4,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                      ] else if (assignment.operatorInstruction.isNotEmpty) ...[
-                        Text(
-                          assignment.operatorInstruction,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: c.textSecondary,
-                            fontSize: 13,
-                            height: 1.4,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                      ],
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.location_on_outlined,
-                            size: 14,
                             color: c.textMuted,
+                            fontSize: 12,
                           ),
-                          const SizedBox(width: 3),
-                          Expanded(
-                            child: Text(
-                              report.address,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: c.textMuted,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            _relativeTime(
-                              showSubmissionSummary
-                                  ? (assignment.submittedAt ??
-                                      assignment.assignedAt)
-                                  : assignment.assignedAt,
-                            ),
-                            style: TextStyle(color: c.textMuted, fontSize: 12),
-                          ),
-                        ],
+                        ),
+                      ),
+                      Text(
+                        _relativeTime(
+                          showSubmissionSummary
+                              ? (assignment.submittedAt ??
+                                  assignment.assignedAt)
+                              : assignment.assignedAt,
+                        ),
+                        style: TextStyle(color: c.textMuted, fontSize: 12),
                       ),
                     ],
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

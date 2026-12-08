@@ -1,3 +1,21 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+DateTime parseFirestoreDateTime(dynamic value, {DateTime? fallback}) {
+  if (value is Timestamp) return value.toDate();
+  if (value is DateTime) return value;
+  if (value is String) {
+    final parsed = DateTime.tryParse(value);
+    if (parsed != null) return parsed;
+  }
+  if (value is int) {
+    return DateTime.fromMillisecondsSinceEpoch(value);
+  }
+  return fallback ?? DateTime.now();
+}
+
+Timestamp? toNullableTimestamp(DateTime? value) =>
+    value == null ? null : Timestamp.fromDate(value);
+
 class CityReport {
   const CityReport({
     required this.id,
@@ -11,16 +29,66 @@ class CityReport {
     required this.votes,
     required this.comments,
     required this.status,
+    this.authorId = '',
+    this.authorName = 'Warga Kota',
     this.isMine = false,
     this.isAnonymous = false,
     this.isPinned = false,
+    this.isDeleted = false,
     this.isUpvoted = false,
     this.photoPath,
     this.severity = 3,
+    this.commentsCount,
+    this.updatedAt,
     this.assignment,
   });
 
+  factory CityReport.fromFirestore(
+    Map<String, dynamic> data, {
+    String? id,
+    String? currentUserId,
+    bool isUpvoted = false,
+    List<ReportComment> comments = const [],
+  }) {
+    final docId = (data['id'] as String?) ?? id ?? '';
+    final authorId = (data['authorId'] as String?) ?? '';
+    final rawAssignment = data['assignment'];
+    return CityReport(
+      id: docId,
+      authorId: authorId,
+      authorName: (data['authorName'] as String?) ?? 'Warga Kota',
+      title: (data['title'] as String?) ?? '',
+      description: (data['description'] as String?) ?? '',
+      category: (data['category'] as String?) ?? 'Jalan',
+      address: (data['address'] as String?) ?? '',
+      latitude: (data['latitude'] as num?)?.toDouble() ?? 0.0,
+      longitude: (data['longitude'] as num?)?.toDouble() ?? 0.0,
+      createdAt: parseFirestoreDateTime(data['createdAt']),
+      updatedAt: data['updatedAt'] == null
+          ? null
+          : parseFirestoreDateTime(data['updatedAt']),
+      votes: (data['votes'] as num?)?.toInt() ?? 0,
+      comments: comments,
+      commentsCount: (data['commentsCount'] as num?)?.toInt(),
+      status: ReportStatus.fromName(data['status'] as String?),
+      isMine: currentUserId != null &&
+          currentUserId.isNotEmpty &&
+          authorId == currentUserId,
+      isAnonymous: (data['isAnonymous'] as bool?) ?? false,
+      isPinned: (data['isPinned'] as bool?) ?? false,
+      isDeleted: (data['isDeleted'] as bool?) ?? false,
+      isUpvoted: isUpvoted,
+      photoPath: data['photoPath'] as String?,
+      severity: (data['severity'] as num?)?.toInt() ?? 3,
+      assignment: rawAssignment is Map<String, dynamic>
+          ? OfficerAssignment.fromFirestore(rawAssignment)
+          : null,
+    );
+  }
+
   final String id;
+  final String authorId;
+  final String authorName;
   final String title;
   final String description;
   final String category;
@@ -28,62 +96,139 @@ class CityReport {
   final double latitude;
   final double longitude;
   final DateTime createdAt;
+  final DateTime? updatedAt;
   final int votes;
   final List<ReportComment> comments;
+  final int? commentsCount;
   final ReportStatus status;
   final bool isMine;
   final bool isAnonymous;
   final bool isPinned;
+  final bool isDeleted;
   final bool isUpvoted;
   final String? photoPath;
   final int severity;
   final OfficerAssignment? assignment;
 
+  int get effectiveCommentsCount =>
+      comments.isNotEmpty ? comments.length : (commentsCount ?? 0);
+
   CityReport copyWith({
+    String? authorId,
+    String? authorName,
+    String? title,
+    String? description,
     int? votes,
     List<ReportComment>? comments,
+    int? commentsCount,
     ReportStatus? status,
     bool? isMine,
     bool? isAnonymous,
     bool? isPinned,
+    bool? isDeleted,
     bool? isUpvoted,
     String? photoPath,
     int? severity,
+    DateTime? updatedAt,
     OfficerAssignment? assignment,
   }) {
     return CityReport(
       id: id,
-      title: title,
-      description: description,
+      authorId: authorId ?? this.authorId,
+      authorName: authorName ?? this.authorName,
+      title: title ?? this.title,
+      description: description ?? this.description,
       category: category,
       address: address,
       latitude: latitude,
       longitude: longitude,
       createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
       votes: votes ?? this.votes,
       comments: comments ?? this.comments,
+      commentsCount: commentsCount ?? this.commentsCount,
       status: status ?? this.status,
       isMine: isMine ?? this.isMine,
       isAnonymous: isAnonymous ?? this.isAnonymous,
       isPinned: isPinned ?? this.isPinned,
+      isDeleted: isDeleted ?? this.isDeleted,
       isUpvoted: isUpvoted ?? this.isUpvoted,
       photoPath: photoPath ?? this.photoPath,
       severity: severity ?? this.severity,
       assignment: assignment ?? this.assignment,
     );
   }
+
+  Map<String, dynamic> toFirestore({DateTime? now}) {
+    final updated = now ?? updatedAt ?? DateTime.now();
+    return {
+      'id': id,
+      'authorId': authorId,
+      'authorName': authorName,
+      'title': title,
+      'description': description,
+      'category': category,
+      'address': address,
+      'latitude': latitude,
+      'longitude': longitude,
+      'severity': severity,
+      'status': status.name,
+      'isAnonymous': isAnonymous,
+      'isPinned': isPinned,
+      'isDeleted': isDeleted,
+      'votes': votes,
+      'commentsCount': effectiveCommentsCount,
+      if (photoPath != null && photoPath!.isNotEmpty) 'photoPath': photoPath,
+      'createdAt': Timestamp.fromDate(createdAt),
+      'updatedAt': Timestamp.fromDate(updated),
+      if (assignment != null) 'assignment': assignment!.toFirestore(),
+    };
+  }
 }
 
 class ReportComment {
   const ReportComment({
+    this.id = '',
+    this.authorId = '',
     required this.author,
     required this.message,
     required this.createdAt,
+    this.isDeleted = false,
   });
 
+  factory ReportComment.fromFirestore(
+    Map<String, dynamic> data, {
+    String? id,
+  }) {
+    return ReportComment(
+      id: (data['id'] as String?) ?? id ?? '',
+      authorId: (data['authorId'] as String?) ?? '',
+      author: (data['authorName'] as String?) ??
+          (data['author'] as String?) ??
+          'Warga',
+      message: (data['message'] as String?) ?? '',
+      isDeleted: (data['isDeleted'] as bool?) ?? false,
+      createdAt: parseFirestoreDateTime(data['createdAt']),
+    );
+  }
+
+  final String id;
+  final String authorId;
   final String author;
   final String message;
+  final bool isDeleted;
   final DateTime createdAt;
+
+  Map<String, dynamic> toFirestore() {
+    return {
+      'id': id,
+      'authorId': authorId,
+      'authorName': author,
+      'message': message,
+      'isDeleted': isDeleted,
+      'createdAt': Timestamp.fromDate(createdAt),
+    };
+  }
 }
 
 enum ReportStatus {
@@ -95,6 +240,13 @@ enum ReportStatus {
   const ReportStatus(this.label);
 
   final String label;
+
+  static ReportStatus fromName(String? value) {
+    for (final item in ReportStatus.values) {
+      if (item.name == value) return item;
+    }
+    return ReportStatus.reported;
+  }
 }
 
 /// Internal field-assignment status managed by Petugas and Operator.
@@ -110,6 +262,13 @@ enum AssignmentStatus {
   const AssignmentStatus(this.label);
 
   final String label;
+
+  static AssignmentStatus fromName(String? value) {
+    for (final item in AssignmentStatus.values) {
+      if (item.name == value) return item;
+    }
+    return AssignmentStatus.pendingAcceptance;
+  }
 }
 
 enum AssignmentPriority {
@@ -120,6 +279,13 @@ enum AssignmentPriority {
   const AssignmentPriority(this.label);
 
   final String label;
+
+  static AssignmentPriority fromName(String? value) {
+    for (final item in AssignmentPriority.values) {
+      if (item.name == value) return item;
+    }
+    return AssignmentPriority.medium;
+  }
 }
 
 enum OfficerWorkOutcome {
@@ -129,12 +295,21 @@ enum OfficerWorkOutcome {
   const OfficerWorkOutcome(this.label);
 
   final String label;
+
+  static OfficerWorkOutcome? fromName(String? value) {
+    if (value == null) return null;
+    for (final item in OfficerWorkOutcome.values) {
+      if (item.name == value) return item;
+    }
+    return null;
+  }
 }
 
 class OfficerAssignment {
   const OfficerAssignment({
     required this.officerId,
     required this.officerName,
+    this.assignedById = '',
     required this.assignedByName,
     required this.assignedAt,
     required this.priority,
@@ -149,8 +324,39 @@ class OfficerAssignment {
     this.revisionNote = '',
   });
 
+  factory OfficerAssignment.fromFirestore(Map<String, dynamic> data) {
+    final rawPhotos = data['evidencePhotoPaths'];
+    final photoPaths = rawPhotos is List
+        ? rawPhotos.whereType<String>().toList(growable: false)
+        : const <String>[];
+    return OfficerAssignment(
+      officerId: (data['officerId'] as String?) ?? '',
+      officerName: (data['officerName'] as String?) ?? 'Petugas',
+      assignedById: (data['assignedById'] as String?) ?? '',
+      assignedByName: (data['assignedByName'] as String?) ?? 'Operator',
+      assignedAt: parseFirestoreDateTime(data['assignedAt']),
+      priority: AssignmentPriority.fromName(data['priority'] as String?),
+      status: AssignmentStatus.fromName(data['status'] as String?),
+      operatorInstruction: (data['operatorInstruction'] as String?) ?? '',
+      acceptedAt: data['acceptedAt'] == null
+          ? null
+          : parseFirestoreDateTime(data['acceptedAt']),
+      startedAt: data['startedAt'] == null
+          ? null
+          : parseFirestoreDateTime(data['startedAt']),
+      submittedAt: data['submittedAt'] == null
+          ? null
+          : parseFirestoreDateTime(data['submittedAt']),
+      outcome: OfficerWorkOutcome.fromName(data['outcome'] as String?),
+      officerNote: (data['officerNote'] as String?) ?? '',
+      evidencePhotoPaths: photoPaths,
+      revisionNote: (data['revisionNote'] as String?) ?? '',
+    );
+  }
+
   final String officerId;
   final String officerName;
+  final String assignedById;
   final String assignedByName;
   final DateTime assignedAt;
   final AssignmentPriority priority;
@@ -179,6 +385,7 @@ class OfficerAssignment {
     return OfficerAssignment(
       officerId: officerId,
       officerName: officerName,
+      assignedById: assignedById,
       assignedByName: assignedByName,
       assignedAt: assignedAt,
       priority: priority ?? this.priority,
@@ -192,5 +399,107 @@ class OfficerAssignment {
       evidencePhotoPaths: evidencePhotoPaths ?? this.evidencePhotoPaths,
       revisionNote: revisionNote ?? this.revisionNote,
     );
+  }
+
+  Map<String, dynamic> toFirestore() {
+    return {
+      'officerId': officerId,
+      'officerName': officerName,
+      if (assignedById.isNotEmpty) 'assignedById': assignedById,
+      'assignedByName': assignedByName,
+      'assignedAt': Timestamp.fromDate(assignedAt),
+      'priority': priority.name,
+      'status': status.name,
+      'operatorInstruction': operatorInstruction,
+      'acceptedAt': toNullableTimestamp(acceptedAt),
+      'startedAt': toNullableTimestamp(startedAt),
+      'submittedAt': toNullableTimestamp(submittedAt),
+      'outcome': outcome?.name,
+      'officerNote': officerNote,
+      'evidencePhotoPaths': List<String>.from(evidencePhotoPaths),
+      'revisionNote': revisionNote,
+    };
+  }
+}
+
+/// Persisted log record in `assignment_logs` whenever Petugas submits
+/// handling evidence and notes to Operator.
+class AssignmentLog {
+  const AssignmentLog({
+    required this.id,
+    required this.reportId,
+    required this.reportTitle,
+    required this.reportAddress,
+    required this.officerId,
+    required this.officerName,
+    required this.outcome,
+    required this.officerNote,
+    required this.evidencePhotoPaths,
+    required this.assignmentStatus,
+    required this.submittedAt,
+    this.verificationNote,
+    this.verifiedAt,
+  });
+
+  factory AssignmentLog.fromFirestore(
+    Map<String, dynamic> data, {
+    String? id,
+  }) {
+    final rawPhotos = data['evidencePhotoPaths'];
+    return AssignmentLog(
+      id: (data['id'] as String?) ?? id ?? '',
+      reportId: (data['reportId'] as String?) ?? '',
+      reportTitle: (data['reportTitle'] as String?) ?? '',
+      reportAddress: (data['reportAddress'] as String?) ?? '',
+      officerId: (data['officerId'] as String?) ?? '',
+      officerName: (data['officerName'] as String?) ?? 'Petugas',
+      outcome:
+          OfficerWorkOutcome.fromName(data['outcome'] as String?) ??
+          OfficerWorkOutcome.resolved,
+      officerNote: (data['officerNote'] as String?) ?? '',
+      evidencePhotoPaths: rawPhotos is List
+          ? rawPhotos.whereType<String>().toList(growable: false)
+          : const <String>[],
+      assignmentStatus: AssignmentStatus.fromName(
+        data['assignmentStatus'] as String?,
+      ),
+      submittedAt: parseFirestoreDateTime(data['submittedAt']),
+      verificationNote: data['verificationNote'] as String?,
+      verifiedAt: data['verifiedAt'] == null
+          ? null
+          : parseFirestoreDateTime(data['verifiedAt']),
+    );
+  }
+
+  final String id;
+  final String reportId;
+  final String reportTitle;
+  final String reportAddress;
+  final String officerId;
+  final String officerName;
+  final OfficerWorkOutcome outcome;
+  final String officerNote;
+  final List<String> evidencePhotoPaths;
+  final AssignmentStatus assignmentStatus;
+  final DateTime submittedAt;
+  final String? verificationNote;
+  final DateTime? verifiedAt;
+
+  Map<String, dynamic> toFirestore() {
+    return {
+      'id': id,
+      'reportId': reportId,
+      'reportTitle': reportTitle,
+      'reportAddress': reportAddress,
+      'officerId': officerId,
+      'officerName': officerName,
+      'outcome': outcome.name,
+      'officerNote': officerNote,
+      'evidencePhotoPaths': List<String>.from(evidencePhotoPaths),
+      'assignmentStatus': assignmentStatus.name,
+      'submittedAt': Timestamp.fromDate(submittedAt),
+      if (verificationNote != null) 'verificationNote': verificationNote,
+      if (verifiedAt != null) 'verifiedAt': Timestamp.fromDate(verifiedAt!),
+    };
   }
 }

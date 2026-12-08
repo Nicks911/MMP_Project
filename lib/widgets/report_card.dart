@@ -29,8 +29,9 @@ class ReportCard extends StatelessWidget {
         ? c.primary.withValues(alpha: 0.45)
         : c.border;
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: KotaKuLayout.cardGap),
+    return RepaintBoundary(
+      child: Card(
+        margin: const EdgeInsets.only(bottom: KotaKuLayout.cardGap),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
         side: BorderSide(color: borderColor, width: 1),
@@ -129,7 +130,7 @@ class ReportCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   _MetaButton(
                     icon: Icons.chat_bubble_outline_rounded,
-                    label: '${report.comments.length}',
+                    label: '${report.effectiveCommentsCount}',
                     tooltip: 'Komentar',
                   ),
                   const Spacer(),
@@ -146,6 +147,7 @@ class ReportCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -168,6 +170,7 @@ class _ReportThumbnail extends StatelessWidget {
             ? PlatformImage(
                 path: report.photoPath!,
                 fit: BoxFit.cover,
+                cacheWidth: 264,
                 errorBuilder: (_, _, _) => _placeholder(c),
               )
             : _placeholder(c),

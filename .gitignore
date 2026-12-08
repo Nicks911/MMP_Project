@@ -66,6 +66,10 @@ app.*.map.json
 *.keystore
 *.p12
 *.mobileprovision
+service-account*.json
+*firebase-adminsdk*.json
+firebase-debug.log*
+firestore-debug.log*
 
 # Widget Preview related
 .widget_preview/

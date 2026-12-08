@@ -1,8 +1,12 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 import '../data/demo_accounts.dart';
 import '../models/app_user.dart';
 import '../security/password_hasher.dart';
+import '../services/firestore_repository.dart';
 
 enum AuthStatus {
   success,
@@ -52,32 +56,56 @@ class AuthResult {
 class AuthStore extends ChangeNotifier {
   AuthStore({
     DateTime Function()? clock,
-    int hashIterations = PasswordHasher.defaultIterations,
+    int? hashIterations,
+    bool useFirebase = false,
+    FirebaseAuth? firebaseAuth,
+    FirestoreRepository? repository,
   }) : _clock = clock ?? DateTime.now,
-       _hashIterations = hashIterations,
-       _accounts = createDemoAuthRecords(hashIterations: hashIterations),
+       _hashIterations =
+           hashIterations ??
+           (kIsWeb ? 1000 : PasswordHasher.defaultIterations),
+       _useFirebase = useFirebase,
+       _firebaseAuth = useFirebase ? (firebaseAuth ?? FirebaseAuth.instance) : null,
+       _repository = useFirebase ? (repository ?? FirestoreRepository()) : null,
        _dummySalt = PasswordHasher.generateSalt() {
-    _dummyHash = PasswordHasher.hashPassword(
-      password: 'dummy-verification-placeholder',
-      salt: _dummySalt,
-      iterations: _hashIterations,
-    );
+    if (_hashIterations <= 500) {
+      _accounts.addAll(
+        createDemoAuthRecords(hashIterations: _hashIterations),
+      );
+      _dummyHash = PasswordHasher.hashPassword(
+        password: 'dummy-verification-placeholder',
+        salt: _dummySalt,
+        iterations: _hashIterations,
+      );
+      _localInitDone = true;
+    }
   }
 
   static const int maxFailedAttempts = 5;
   static const Duration lockoutDuration = Duration(seconds: 30);
+  static const Duration firebaseTimeout = Duration(seconds: 10);
 
   final DateTime Function() _clock;
   final int _hashIterations;
-  final Map<String, AuthAccountRecord> _accounts;
+  final bool _useFirebase;
+  final FirebaseAuth? _firebaseAuth;
+  final FirestoreRepository? _repository;
+  final Map<String, AuthAccountRecord> _accounts = {};
   final String _dummySalt;
-  late final String _dummyHash;
+  String? _dummyHash;
+  bool _localInitDone = false;
+  Future<void>? _localInitFuture;
 
   AppUser? _currentUser;
+  bool _isFirebaseSession = false;
+  List<AppUser> _firestoreUsers = const [];
+  StreamSubscription<List<AppUser>>? _usersSub;
   int _failedAttempts = 0;
   DateTime? _lockoutUntil;
 
   AppUser? get currentUser => _currentUser;
+
+  bool get isFirebaseSession => _isFirebaseSession;
 
   bool get isAuthenticated =>
       _currentUser != null && !_currentUser!.isSuspended;
@@ -101,13 +129,488 @@ class AuthStore extends ChangeNotifier {
 
   /// Exposes sanitized user profiles (never password hashes or salts) for the
   /// Admin account overview.
-  List<AppUser> get allUsers =>
-      List.unmodifiable(_accounts.values.map((record) => record.user));
+  List<AppUser> get allUsers {
+    if (_isFirebaseSession && _firestoreUsers.isNotEmpty) {
+      return List.unmodifiable(_firestoreUsers);
+    }
+    if (_accounts.isEmpty) {
+      return demoAccountUsers;
+    }
+    return List.unmodifiable(_accounts.values.map((record) => record.user));
+  }
+
+  Future<void> _ensureLocalAccountsReady() {
+    if (_localInitDone) {
+      return SynchronousFuture<void>(null);
+    }
+    return _localInitFuture ??= _initLocalAccountsAsync();
+  }
+
+  Future<void> _initLocalAccountsAsync() async {
+    final records = await createDemoAuthRecordsAsync(
+      hashIterations: _hashIterations,
+    );
+    for (final entry in records.entries) {
+      _accounts.putIfAbsent(entry.key, () => entry.value);
+    }
+    _dummyHash ??= await PasswordHasher.hashPasswordAsync(
+      password: 'dummy-verification-placeholder',
+      salt: _dummySalt,
+      iterations: _hashIterations,
+    );
+    _localInitDone = true;
+  }
+
+  void _ensureLocalAccountsSync() {
+    if (_localInitDone) return;
+    final records = createDemoAuthRecords(hashIterations: _hashIterations);
+    for (final entry in records.entries) {
+      _accounts.putIfAbsent(entry.key, () => entry.value);
+    }
+    _dummyHash ??= PasswordHasher.hashPassword(
+      password: 'dummy-verification-placeholder',
+      salt: _dummySalt,
+      iterations: _hashIterations,
+    );
+    _localInitDone = true;
+  }
+
+  Future<void> restoreSession() async {
+    if (!_useFirebase || _firebaseAuth == null || _repository == null) return;
+    final fbUser = _firebaseAuth.currentUser;
+    if (fbUser == null) return;
+
+    try {
+      var profile = await _repository
+          .fetchUserProfile(fbUser.uid)
+          .timeout(firebaseTimeout);
+      profile ??= AppUser(
+        id: fbUser.uid,
+        name: fbUser.displayName ?? 'Warga Kota',
+        email: fbUser.email ?? '',
+        role: UserRole.warga,
+      );
+      if (profile.isSuspended) {
+        await _firebaseAuth.signOut();
+        return;
+      }
+      _currentUser = profile;
+      _isFirebaseSession = true;
+      _bindAdminUsersStreamIfNeeded(profile);
+      notifyListeners();
+    } catch (error) {
+      debugPrint('AuthStore.restoreSession error: $error');
+    }
+  }
+
+  Future<AuthResult> loginAsync({
+    required String email,
+    required String password,
+  }) async {
+    if (!_useFirebase || _firebaseAuth == null || _repository == null) {
+      return _loginLocalAsync(email: email, password: password);
+    }
+
+    final lockoutSecs = remainingLockoutSeconds;
+    if (lockoutSecs > 0) {
+      return AuthResult.failure(
+        AuthStatus.lockedOut,
+        'Terlalu banyak percobaan gagal. Coba lagi dalam $lockoutSecs detik.',
+        remainingLockoutSeconds: lockoutSecs,
+      );
+    }
+
+    if (_lockoutUntil != null) {
+      _lockoutUntil = null;
+      _failedAttempts = 0;
+    }
+
+    final emailError = AuthValidator.validateEmail(email);
+    if (emailError != null) {
+      return AuthResult.failure(AuthStatus.validationError, emailError);
+    }
+
+    final passwordError = AuthValidator.validateLoginPassword(password);
+    if (passwordError != null) {
+      return AuthResult.failure(AuthStatus.validationError, passwordError);
+    }
+
+    final normalizedEmail = AuthValidator.normalizeEmail(email);
+
+    try {
+      final credential = await _firebaseAuth
+          .signInWithEmailAndPassword(
+            email: normalizedEmail,
+            password: password,
+          )
+          .timeout(firebaseTimeout);
+      final fbUser = credential.user;
+      if (fbUser == null) {
+        return _recordFailedAttempt();
+      }
+
+      var profile = await _repository
+          .fetchUserProfile(fbUser.uid)
+          .timeout(firebaseTimeout);
+      if (profile == null) {
+        profile = AppUser(
+          id: fbUser.uid,
+          name: (fbUser.displayName?.trim().isNotEmpty ?? false)
+              ? fbUser.displayName!.trim()
+              : normalizedEmail.split('@').first,
+          email: fbUser.email ?? normalizedEmail,
+          role: UserRole.warga,
+        );
+        await _repository.createUserProfile(profile).timeout(firebaseTimeout);
+      }
+
+      if (profile.isSuspended) {
+        await _firebaseAuth.signOut();
+        _failedAttempts = 0;
+        _lockoutUntil = null;
+        notifyListeners();
+        return AuthResult.failure(
+          AuthStatus.accountSuspended,
+          profile.suspendedReason ??
+              'Akun Anda sedang dinonaktifkan (suspended) oleh Admin.',
+        );
+      }
+
+      _failedAttempts = 0;
+      _lockoutUntil = null;
+      _currentUser = profile;
+      _isFirebaseSession = true;
+      _bindAdminUsersStreamIfNeeded(profile);
+      notifyListeners();
+      return AuthResult.success(profile);
+    } on FirebaseAuthException catch (e) {
+      // If Email/Password provider isn't enabled yet or demo accounts haven't
+      // been provisioned in Firebase Auth, fall back to local demo accounts in debug mode.
+      if (e.code == 'operation-not-allowed' ||
+          e.code == 'configuration-not-found' ||
+          (kDebugMode &&
+              e.code == 'user-not-found' &&
+              demoAccountUsers.any(
+                (u) => AuthValidator.normalizeEmail(u.email) == normalizedEmail,
+              ))) {
+        final fallback = await _loginLocalAsync(email: email, password: password);
+        _isFirebaseSession = false;
+        return fallback;
+      }
+      if (e.code == 'too-many-requests') {
+        return AuthResult.failure(
+          AuthStatus.lockedOut,
+          'Terlalu banyak percobaan login gagal. Coba beberapa saat lagi.',
+          remainingLockoutSeconds: lockoutDuration.inSeconds,
+        );
+      }
+      if (e.code == 'network-request-failed') {
+        if (kDebugMode &&
+            demoAccountUsers.any(
+              (u) => AuthValidator.normalizeEmail(u.email) == normalizedEmail,
+            )) {
+          return _loginLocalAsync(email: email, password: password);
+        }
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Koneksi internet bermasalah. Gagal menghubungi server autentikasi.',
+        );
+      }
+      if (kDebugMode &&
+          e.code == 'invalid-credential' &&
+          demoAccountUsers.any(
+            (u) => AuthValidator.normalizeEmail(u.email) == normalizedEmail,
+          )) {
+        await _ensureLocalAccountsReady();
+        final record = _accounts[normalizedEmail];
+        if (record != null) {
+          final matchesDemo = await PasswordHasher.verifyPasswordAsync(
+            password: password,
+            salt: record.salt,
+            expectedHash: record.passwordHash,
+            iterations: _hashIterations,
+          );
+          if (matchesDemo) {
+            return _loginSuccessLocal(record.user);
+          }
+        }
+      }
+      return _recordFailedAttempt();
+    } on TimeoutException {
+      if (kDebugMode &&
+          demoAccountUsers.any(
+            (u) => AuthValidator.normalizeEmail(u.email) == normalizedEmail,
+          )) {
+        return _loginLocalAsync(email: email, password: password);
+      }
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Waktu koneksi ke server habis. Periksa internet Anda dan coba lagi.',
+      );
+    } catch (error) {
+      debugPrint('AuthStore.loginAsync error: $error');
+      return _recordFailedAttempt();
+    }
+  }
+
+  Future<AuthResult> _loginLocalAsync({
+    required String email,
+    required String password,
+  }) async {
+    await _ensureLocalAccountsReady();
+    final lockoutSecs = remainingLockoutSeconds;
+    if (lockoutSecs > 0) {
+      return AuthResult.failure(
+        AuthStatus.lockedOut,
+        'Terlalu banyak percobaan gagal. Coba lagi dalam $lockoutSecs detik.',
+        remainingLockoutSeconds: lockoutSecs,
+      );
+    }
+
+    if (_lockoutUntil != null) {
+      _lockoutUntil = null;
+      _failedAttempts = 0;
+    }
+
+    final emailError = AuthValidator.validateEmail(email);
+    if (emailError != null) {
+      return AuthResult.failure(AuthStatus.validationError, emailError);
+    }
+
+    final passwordError = AuthValidator.validateLoginPassword(password);
+    if (passwordError != null) {
+      return AuthResult.failure(AuthStatus.validationError, passwordError);
+    }
+
+    final normalizedEmail = AuthValidator.normalizeEmail(email);
+    final record = _accounts[normalizedEmail];
+
+    if (record == null) {
+      await PasswordHasher.verifyPasswordAsync(
+        password: password,
+        salt: _dummySalt,
+        expectedHash: _dummyHash!,
+        iterations: _hashIterations,
+      );
+      return _recordFailedAttempt();
+    }
+
+    final passwordMatches = await PasswordHasher.verifyPasswordAsync(
+      password: password,
+      salt: record.salt,
+      expectedHash: record.passwordHash,
+      iterations: _hashIterations,
+    );
+
+    if (!passwordMatches) {
+      return _recordFailedAttempt();
+    }
+
+    return _loginSuccessLocal(record.user);
+  }
+
+  AuthResult _loginSuccessLocal(AppUser user) {
+    if (user.isSuspended) {
+      _failedAttempts = 0;
+      _lockoutUntil = null;
+      notifyListeners();
+      return AuthResult.failure(
+        AuthStatus.accountSuspended,
+        user.suspendedReason ??
+            'Akun Anda sedang dinonaktifkan (suspended) oleh Admin.',
+      );
+    }
+
+    _failedAttempts = 0;
+    _lockoutUntil = null;
+    _currentUser = user;
+    _isFirebaseSession = false;
+    notifyListeners();
+    return AuthResult.success(user);
+  }
+
+  Future<AuthResult> registerCitizenAsync({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    if (!_useFirebase || _firebaseAuth == null || _repository == null) {
+      return _registerCitizenLocalAsync(
+        name: name,
+        email: email,
+        password: password,
+      );
+    }
+
+    final nameError = AuthValidator.validateName(name);
+    if (nameError != null) {
+      return AuthResult.failure(AuthStatus.validationError, nameError);
+    }
+
+    final emailError = AuthValidator.validateEmail(email);
+    if (emailError != null) {
+      return AuthResult.failure(AuthStatus.validationError, emailError);
+    }
+
+    final passwordError = AuthValidator.validateRegistrationPassword(
+      password,
+      name: name,
+      email: email,
+    );
+    if (passwordError != null) {
+      return AuthResult.failure(AuthStatus.validationError, passwordError);
+    }
+
+    final normalizedEmail = AuthValidator.normalizeEmail(email);
+    final sanitizedName = AuthValidator.sanitizeName(name);
+
+    try {
+      final credential = await _firebaseAuth
+          .createUserWithEmailAndPassword(
+            email: normalizedEmail,
+            password: password,
+          )
+          .timeout(firebaseTimeout);
+      final fbUser = credential.user;
+      if (fbUser == null) {
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Gagal membuat akun Firebase.',
+        );
+      }
+      await fbUser.updateDisplayName(sanitizedName).timeout(firebaseTimeout);
+
+      final newUser = AppUser(
+        id: fbUser.uid,
+        name: sanitizedName,
+        email: normalizedEmail,
+        role: UserRole.warga,
+      );
+      await _repository.createUserProfile(newUser).timeout(firebaseTimeout);
+
+      _failedAttempts = 0;
+      _lockoutUntil = null;
+      _currentUser = newUser;
+      _isFirebaseSession = true;
+      notifyListeners();
+
+      return AuthResult.success(
+        newUser,
+        message: 'Pendaftaran berhasil sebagai Warga.',
+      );
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'email-already-in-use') {
+        return AuthResult.failure(
+          AuthStatus.emailAlreadyExists,
+          'Email sudah terdaftar. Silakan masuk atau gunakan email lain.',
+        );
+      }
+      if (e.code == 'operation-not-allowed' ||
+          e.code == 'configuration-not-found') {
+        return _registerCitizenLocalAsync(
+          name: name,
+          email: email,
+          password: password,
+        );
+      }
+      if (e.code == 'weak-password') {
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Kata sandi terlalu lemah.',
+        );
+      }
+      if (e.code == 'network-request-failed') {
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Koneksi internet bermasalah. Gagal terhubung ke server autentikasi.',
+        );
+      }
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        e.message ?? 'Pendaftaran gagal.',
+      );
+    } on TimeoutException {
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Waktu koneksi ke server habis. Periksa internet Anda dan coba lagi.',
+      );
+    } catch (error) {
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Gagal terhubung ke server autentikasi: $error',
+      );
+    }
+  }
+
+  Future<AuthResult> _registerCitizenLocalAsync({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    await _ensureLocalAccountsReady();
+    final nameError = AuthValidator.validateName(name);
+    if (nameError != null) {
+      return AuthResult.failure(AuthStatus.validationError, nameError);
+    }
+
+    final emailError = AuthValidator.validateEmail(email);
+    if (emailError != null) {
+      return AuthResult.failure(AuthStatus.validationError, emailError);
+    }
+
+    final passwordError = AuthValidator.validateRegistrationPassword(
+      password,
+      name: name,
+      email: email,
+    );
+    if (passwordError != null) {
+      return AuthResult.failure(AuthStatus.validationError, passwordError);
+    }
+
+    final normalizedEmail = AuthValidator.normalizeEmail(email);
+    if (_accounts.containsKey(normalizedEmail)) {
+      return AuthResult.failure(
+        AuthStatus.emailAlreadyExists,
+        'Email sudah terdaftar. Silakan masuk atau gunakan email lain.',
+      );
+    }
+
+    final sanitizedName = AuthValidator.sanitizeName(name);
+    final newUser = AppUser(
+      id: 'user-warga-${_clock().microsecondsSinceEpoch}',
+      name: sanitizedName,
+      email: normalizedEmail,
+      role: UserRole.warga,
+    );
+    final salt = PasswordHasher.generateSalt();
+    final hash = await PasswordHasher.hashPasswordAsync(
+      password: password,
+      salt: salt,
+      iterations: _hashIterations,
+    );
+
+    _accounts[normalizedEmail] = AuthAccountRecord(
+      user: newUser,
+      salt: salt,
+      passwordHash: hash,
+    );
+    _failedAttempts = 0;
+    _lockoutUntil = null;
+    _currentUser = newUser;
+    _isFirebaseSession = false;
+    notifyListeners();
+
+    return AuthResult.success(
+      newUser,
+      message: 'Pendaftaran berhasil sebagai Warga.',
+    );
+  }
 
   AuthResult login({
     required String email,
     required String password,
   }) {
+    _ensureLocalAccountsSync();
     final lockoutSecs = remainingLockoutSeconds;
     if (lockoutSecs > 0) {
       return AuthResult.failure(
@@ -141,7 +644,7 @@ class AuthStore extends ChangeNotifier {
       PasswordHasher.verifyPassword(
         password: password,
         salt: _dummySalt,
-        expectedHash: _dummyHash,
+        expectedHash: _dummyHash!,
         iterations: _hashIterations,
       );
       return _recordFailedAttempt();
@@ -172,6 +675,7 @@ class AuthStore extends ChangeNotifier {
     _failedAttempts = 0;
     _lockoutUntil = null;
     _currentUser = record.user;
+    _isFirebaseSession = false;
     notifyListeners();
     return AuthResult.success(record.user);
   }
@@ -183,6 +687,7 @@ class AuthStore extends ChangeNotifier {
     required String email,
     required String password,
   }) {
+    _ensureLocalAccountsSync();
     final nameError = AuthValidator.validateName(name);
     if (nameError != null) {
       return AuthResult.failure(AuthStatus.validationError, nameError);
@@ -232,6 +737,7 @@ class AuthStore extends ChangeNotifier {
     _failedAttempts = 0;
     _lockoutUntil = null;
     _currentUser = newUser;
+    _isFirebaseSession = false;
     notifyListeners();
 
     return AuthResult.success(
@@ -244,6 +750,15 @@ class AuthStore extends ChangeNotifier {
   String? requestPasswordReset(String email) {
     final emailError = AuthValidator.validateEmail(email);
     if (emailError != null) return emailError;
+    if (_useFirebase && _firebaseAuth != null) {
+      unawaited(
+        _firebaseAuth
+            .sendPasswordResetEmail(
+              email: AuthValidator.normalizeEmail(email),
+            )
+            .catchError((_) {}),
+      );
+    }
     return null;
   }
 
@@ -252,9 +767,39 @@ class AuthStore extends ChangeNotifier {
       'pengaturan ulang kata sandi telah dikirim ke kotak masuk Anda.';
 
   void logout() {
-    if (_currentUser == null) return;
-    _currentUser = null;
-    notifyListeners();
+    _usersSub?.cancel();
+    _usersSub = null;
+    _firestoreUsers = const [];
+    final wasFirebase = _isFirebaseSession;
+    _isFirebaseSession = false;
+    if (_currentUser != null) {
+      _currentUser = null;
+      notifyListeners();
+    }
+    if (wasFirebase && _firebaseAuth != null) {
+      unawaited(_firebaseAuth.signOut());
+    }
+  }
+
+  void _bindAdminUsersStreamIfNeeded(AppUser user) {
+    _usersSub?.cancel();
+    _usersSub = null;
+    if (user.role != UserRole.admin || _repository == null) return;
+    _usersSub = _repository.watchAllUsers().listen(
+      (users) {
+        _firestoreUsers = users;
+        notifyListeners();
+      },
+      onError: (Object error) {
+        debugPrint('AuthStore.watchAllUsers error: $error');
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _usersSub?.cancel();
+    super.dispose();
   }
 
   AuthResult _recordFailedAttempt() {

@@ -13,6 +13,8 @@ class PlatformImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.width,
     this.height,
+    this.cacheWidth,
+    this.cacheHeight,
     this.errorBuilder,
   });
 
@@ -20,6 +22,8 @@ class PlatformImage extends StatelessWidget {
   final BoxFit fit;
   final double? width;
   final double? height;
+  final int? cacheWidth;
+  final int? cacheHeight;
   final ImageErrorWidgetBuilder? errorBuilder;
 
   static bool _isNetworkLikePath(String value) {
@@ -38,6 +42,9 @@ class PlatformImage extends StatelessWidget {
         fit: fit,
         width: width,
         height: height,
+        cacheWidth: cacheWidth,
+        cacheHeight: cacheHeight,
+        gaplessPlayback: true,
         errorBuilder: errorBuilder,
       );
     }
@@ -46,6 +53,8 @@ class PlatformImage extends StatelessWidget {
       fit: fit,
       width: width,
       height: height,
+      cacheWidth: cacheWidth,
+      cacheHeight: cacheHeight,
       errorBuilder: errorBuilder,
     );
   }

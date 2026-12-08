@@ -10,13 +10,13 @@ import '../widgets/report_status_style.dart';
 import '../widgets/soft_deleted_block.dart';
 
 /// Report Detail Page matching `design.md` Section 6.2 #9:
-/// - AppBar: back button + 3-dot menu (Share, Export PDF, Flag, Edit/Delete if owned)
+/// - AppBar: back button + 3-dot menu (Share, Export PDF, Flag, Delete if owned)
 /// - Media: main photo or BeforeAfterSlider if verified evidence photos exist
 /// - Badges: StatusBadge, CategoryBadge, SeverityBadge, PinnedBadge
 /// - Title (18 sp), time, reporter name (or Warga Anonim)
 /// - AI Summary 1-line box with left teal accent border
 /// - Description text
-/// - Location block: mini map 120 dp, address, compass direction, 'Petunjuk Arah' button
+/// - Location block: address, compass direction, 'Petunjuk Arah' button
 /// - Context action bar: Upvote button with count + comments count + Flag
 /// - ReportTimeline with vertical 2 px connecting line
 /// - Comments list with soft-deleted support + sticky comment bar
@@ -38,6 +38,12 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
   final _commentController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    widget.store.loadComments(widget.reportId);
+  }
+
+  @override
   void dispose() {
     _commentController.dispose();
     super.dispose();
@@ -46,7 +52,6 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
-
     return AnimatedBuilder(
       animation: widget.store,
       builder: (context, _) {
@@ -64,7 +69,6 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
           );
         }
         final report = matches.first;
-
         return Scaffold(
           appBar: AppBar(
             title: const Text('Detail Laporan'),
@@ -91,7 +95,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                   ),
                   if (report.isMine &&
                       report.status == ReportStatus.reported &&
-                      report.comments.isEmpty)
+                      report.effectiveCommentsCount == 0)
                     PopupMenuItem(
                       value: 'delete',
                       child: ListTile(
@@ -178,8 +182,8 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                                 report.isAnonymous
                                     ? 'Warga Anonim'
                                     : report.isMine
-                                        ? widget.store.activeUserName
-                                        : 'Warga Kota',
+                                    ? widget.store.activeUserName
+                                    : 'Warga Kota',
                                 style: TextStyle(
                                   color: c.textMuted,
                                   fontSize: 12,
@@ -208,10 +212,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                         ],
                       ),
                       const SizedBox(height: 14),
-
-                      // AI Summary Box with left teal accent border
                       _AiSummaryBox(report: report),
-
                       const SizedBox(height: 14),
                       Text(
                         report.description,
@@ -295,11 +296,14 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                               ),
                             ),
                             child: Text(
-                              '${report.comments.length}',
+                              '${report.effectiveCommentsCount}',
                               style: TextStyle(
                                 color: c.textSecondary,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                             ),
                           ),
@@ -337,6 +341,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                         children: [
                           Expanded(
                             child: TextField(
+                              key: const ValueKey('comment-input'),
                               controller: _commentController,
                               minLines: 1,
                               maxLines: 3,
@@ -379,7 +384,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
   }
 
   Widget _buildMediaSection(CityReport report) {
-    final evidencePhotos = report.assignment?.evidencePhotoPaths ?? [];
+    final evidencePhotos = report.assignment?.evidencePhotoPaths ?? const [];
     if (evidencePhotos.isNotEmpty && report.photoPath != null) {
       return BeforeAfterSlider(
         beforePath: report.photoPath!,
@@ -447,7 +452,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
         builder: (context, setDialogState) => AlertDialog(
           title: const Text('Laporkan Konten'),
           content: DropdownButtonFormField<String>(
-            value: reason,
+            initialValue: reason,
             decoration: const InputDecoration(labelText: 'Alasan Flag'),
             items: ['Spam', 'Hoaks', 'Tidak pantas']
                 .map(
@@ -473,7 +478,9 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
       ),
     );
     if (selected != null && mounted) {
-      _showMessage('Flag dicatat untuk ditinjau oleh Operator & Admin.');
+      _showMessage(
+        'Flag "${report.title}" dicatat untuk ditinjau oleh Operator & Admin.',
+      );
     }
   }
 
@@ -574,7 +581,8 @@ class _ReportPhoto extends StatelessWidget {
               path: report.photoPath!,
               width: double.infinity,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _placeholder(c),
+              cacheWidth: 1080,
+              errorBuilder: (_, _, _) => _placeholder(c),
             )
           : _placeholder(c),
     );
@@ -635,6 +643,7 @@ class _SeverityBadge extends StatelessWidget {
               color: c.textSecondary,
               fontSize: 12,
               fontWeight: FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ],
@@ -732,6 +741,7 @@ class _LocationCard extends StatelessWidget {
   }
 }
 
+/// Vertical timeline with 2 px connecting line on the left (`design.md` Section 5).
 class _ReportTimeline extends StatelessWidget {
   const _ReportTimeline({
     required this.status,
@@ -752,7 +762,7 @@ class _ReportTimeline extends StatelessWidget {
         'Diproses',
         status == ReportStatus.reported
             ? 'Menunggu penugasan Operator'
-            : 'Ditugaskan oleh Operator ke Petugas ${assignment?.officerName ?? "lapangan"}',
+            : 'Ditugaskan oleh Operator ke Petugas ${assignment?.officerName ?? 'lapangan'}',
         status != ReportStatus.reported,
       ),
       if (status == ReportStatus.done || status == ReportStatus.cannotResolve)
@@ -856,7 +866,8 @@ class _CommentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
-    final isSoftDeleted = comment.message.contains('<telah dihapus admin>');
+    final isSoftDeleted =
+        comment.isDeleted || comment.message.contains('<telah dihapus admin>');
 
     if (isSoftDeleted) {
       return const Padding(

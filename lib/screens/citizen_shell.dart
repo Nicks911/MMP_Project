@@ -49,6 +49,9 @@ class CitizenShell extends StatefulWidget {
 
 class _CitizenShellState extends State<CitizenShell> {
   int _tab = 0;
+
+  /// Tabs opened at least once. Heavy tabs (the map) are only built after the
+  /// first visit so OSM tiles are not requested until needed.
   final Set<int> _visitedTabs = {0};
 
   void _openCreateReport() {
@@ -68,6 +71,30 @@ class _CitizenShellState extends State<CitizenShell> {
     );
   }
 
+  Future<void> _confirmClearChatHistory() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus riwayat chat?'),
+        content: const Text('Percakapan dengan Asisten Kota akan dibersihkan.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      widget.store.clearChatHistory();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     const titles = ['KotaKu Lapor', 'Peta Situasi', 'Asisten Kota', 'Profil'];
@@ -82,6 +109,12 @@ class _CitizenShellState extends State<CitizenShell> {
             titleSpacing: KotaKuLayout.screenPaddingX,
             title: Text(titles[_tab]),
             actions: [
+              if (_tab == 2 && widget.store.chatHistory.isNotEmpty)
+                IconButton(
+                  tooltip: 'Hapus riwayat chat',
+                  onPressed: _confirmClearChatHistory,
+                  icon: const Icon(Icons.delete_sweep_outlined),
+                ),
               Stack(
                 alignment: Alignment.center,
                 children: [
@@ -129,7 +162,7 @@ class _CitizenShellState extends State<CitizenShell> {
                       onReportTap: _openReport,
                     )
                   : const SizedBox.shrink(),
-              AiAssistantPage(store: widget.store),
+              AiAssistantPage(store: widget.store, showAppBar: false),
               _ProfileTab(
                 user: widget.user,
                 store: widget.store,
@@ -571,77 +604,84 @@ class _CitizenMapTabState extends State<_CitizenMapTab> {
 
         return Stack(
           children: [
-            FlutterMap(
-              mapController: _mapController,
-              options: MapOptions(
-                initialCenter: const LatLng(-6.9147, 107.6098),
-                initialZoom: 14,
-                onPositionChanged: (position, hasGesture) {
-                  if (hasGesture && !_showSearchInArea) {
-                    setState(() => _showSearchInArea = true);
-                  }
-                },
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: EnvConfig.osmTileUrl,
-                  userAgentPackageName: 'com.example.mmp_project',
+            RepaintBoundary(
+              child: FlutterMap(
+                mapController: _mapController,
+                options: MapOptions(
+                  initialCenter: const LatLng(-6.9147, 107.6098),
+                  initialZoom: 14,
+                  onPositionChanged: (position, hasGesture) {
+                    if (hasGesture && !_showSearchInArea) {
+                      setState(() => _showSearchInArea = true);
+                    }
+                  },
                 ),
-                MarkerLayer(
-                  markers: reports
-                      .map(
-                        (report) => Marker(
-                          point: LatLng(report.latitude, report.longitude),
-                          width: 48,
-                          height: 48,
-                          alignment: Alignment.topCenter,
-                          child: Semantics(
-                            button: true,
-                            label:
-                                'Laporan ${report.title}, status ${report.status.label}',
-                            child: GestureDetector(
-                              onTap: () => _showReportBottomSheet(context, report),
-                              child: Stack(
-                                alignment: Alignment.topCenter,
-                                children: [
-                                  Icon(
-                                    Icons.location_on_rounded,
-                                    color: report.status.color,
-                                    size: 42,
-                                  ),
-                                  Positioned(
-                                    top: 7,
-                                    child: Container(
-                                      width: 18,
-                                      height: 18,
-                                      decoration: const BoxDecoration(
-                                        color: Colors.white,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        reportCategoryIcon(report.category),
-                                        size: 12,
-                                        color: report.status.color,
+                children: [
+                  TileLayer(
+                    urlTemplate: EnvConfig.osmTileUrl,
+                    userAgentPackageName: 'com.example.mmp_project',
+                    panBuffer: 0,
+                    keepBuffer: 2,
+                    maxNativeZoom: 19,
+                  ),
+                  MarkerLayer(
+                    markers: reports
+                        .map(
+                          (report) => Marker(
+                            key: ValueKey('citizen-map-marker-${report.id}'),
+                            point: LatLng(report.latitude, report.longitude),
+                            width: 48,
+                            height: 48,
+                            alignment: Alignment.topCenter,
+                            child: Semantics(
+                              button: true,
+                              label:
+                                  'Laporan ${report.title}, status ${report.status.label}',
+                              child: GestureDetector(
+                                onTap: () =>
+                                    _showReportBottomSheet(context, report),
+                                child: Stack(
+                                  alignment: Alignment.topCenter,
+                                  children: [
+                                    Icon(
+                                      Icons.location_on_rounded,
+                                      color: report.status.color,
+                                      size: 42,
+                                    ),
+                                    Positioned(
+                                      top: 7,
+                                      child: Container(
+                                        width: 18,
+                                        height: 18,
+                                        decoration: const BoxDecoration(
+                                          color: Colors.white,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Icon(
+                                          reportCategoryIcon(report.category),
+                                          size: 12,
+                                          color: report.status.color,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      )
-                      .toList(),
-                ),
-                RichAttributionWidget(
-                  attributions: [
-                    TextSourceAttribution(
-                      '© OpenStreetMap contributors',
-                      onTap: () {},
-                    ),
-                  ],
-                ),
-              ],
+                        )
+                        .toList(),
+                  ),
+                  RichAttributionWidget(
+                    attributions: [
+                      TextSourceAttribution(
+                        '© OpenStreetMap contributors',
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
 
             // Floating Nominatim search bar overlay at top
@@ -670,7 +710,9 @@ class _CitizenMapTabState extends State<_CitizenMapTab> {
                           onSubmitted: (query) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('Mencari "$query" di OpenStreetMap Nominatim...'),
+                                content: Text(
+                                  'Mencari "$query" di OpenStreetMap Nominatim...',
+                                ),
                               ),
                             );
                           },
@@ -745,6 +787,16 @@ class _CitizenMapTabState extends State<_CitizenMapTab> {
                 ],
               ),
             ),
+
+            if (reports.isEmpty)
+              const Center(
+                child: Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(14),
+                    child: Text('Belum ada laporan di peta.'),
+                  ),
+                ),
+              ),
           ],
         );
       },
@@ -942,7 +994,9 @@ class _ProfileTabState extends State<_ProfileTab> {
                   tooltip: 'Edit profil',
                   onPressed: () {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Edit profil disimulasikan.')),
+                      const SnackBar(
+                        content: Text('Edit profil disimulasikan.'),
+                      ),
                     );
                   },
                   icon: const Icon(Icons.edit_outlined),
@@ -974,7 +1028,8 @@ class _ProfileTabState extends State<_ProfileTab> {
                       Expanded(
                         child: _ProfileStat(
                           label: 'Dukungan',
-                          value: '${widget.store.myReports.fold(0, (sum, r) => sum + r.votes)}',
+                          value:
+                              '${widget.store.myReports.fold(0, (sum, r) => sum + r.votes)}',
                         ),
                       ),
                       Container(width: 1, height: 36, color: c.border),
@@ -1006,13 +1061,22 @@ class _ProfileTabState extends State<_ProfileTab> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Wrap(
+                      const Wrap(
                         spacing: 8,
                         runSpacing: 6,
                         children: [
-                          _BadgeChip(icon: Icons.workspace_premium_rounded, label: 'Pelapor Aktif'),
-                          _BadgeChip(icon: Icons.shield_moon_outlined, label: 'Penjaga Jalan'),
-                          _BadgeChip(icon: Icons.favorite_outline_rounded, label: 'Warga Peduli'),
+                          _BadgeChip(
+                            icon: Icons.workspace_premium_rounded,
+                            label: 'Pelapor Aktif',
+                          ),
+                          _BadgeChip(
+                            icon: Icons.shield_moon_outlined,
+                            label: 'Penjaga Jalan',
+                          ),
+                          _BadgeChip(
+                            icon: Icons.favorite_outline_rounded,
+                            label: 'Warga Peduli',
+                          ),
                         ],
                       ),
                     ],
@@ -1039,9 +1103,14 @@ class _ProfileTabState extends State<_ProfileTab> {
                     ),
                     const Divider(height: 1, indent: 56),
                     ListTile(
-                      leading: Icon(Icons.notifications_none_rounded, color: c.primary),
+                      leading: Icon(
+                        Icons.notifications_none_rounded,
+                        color: c.primary,
+                      ),
                       title: const Text('Notifikasi'),
-                      subtitle: Text('${widget.store.unreadNotificationCount} belum dibaca'),
+                      subtitle: Text(
+                        '${widget.store.unreadNotificationCount} belum dibaca',
+                      ),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(

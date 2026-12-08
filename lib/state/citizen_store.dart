@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../data/demo_reports.dart';
 import '../models/city_report.dart';
+import '../services/firestore_repository.dart';
 
 /// Draft report structure saved locally when creating a report.
 class ReportDraft {
@@ -93,7 +96,7 @@ class AppNotification {
   final String title;
   final String body;
   final DateTime timestamp;
-  final String iconType; // 'comment', 'assignment', 'revision', 'verification', 'moderation'
+  final String iconType;
   final String reportId;
   final bool isRead;
 
@@ -111,22 +114,37 @@ class AppNotification {
 }
 
 class CitizenStore extends ChangeNotifier {
-  CitizenStore({String activeUserName = 'Rina Pratama'})
-      : _reports = List.of(demoReports),
-        _notifications = _buildInitialNotifications() {
-    _activeUserName = activeUserName;
-  }
+  CitizenStore({
+    this._activeUserName = 'Rina Pratama',
+    this._activeUserId = '',
+    bool useFirebase = false,
+    FirestoreRepository? repository,
+  }) : _reports = List.of(demoReports),
+       _notifications = _buildInitialNotifications(),
+       _useFirebase = useFirebase,
+       _repository = useFirebase ? (repository ?? FirestoreRepository()) : null;
 
   final List<CityReport> _reports;
-  late String _activeUserName;
+  final bool _useFirebase;
+  final FirestoreRepository? _repository;
+  final Map<String, List<ReportComment>> _commentsByReport = {};
+  final Set<String> _upvotedReportIds = {};
+  final Set<String> _checkedUpvoteReportIds = {};
+
+  String _activeUserName;
+  String _activeUserId;
+  bool _firebaseSession = false;
+  StreamSubscription<List<CityReport>>? _reportsSub;
+
   ReportDraft? _currentDraft;
   bool _isOffline = false;
   final List<CityReport> _pendingSyncReports = [];
-
   final List<ChatMessage> _chatHistory = [];
   final List<AppNotification> _notifications;
 
   String get activeUserName => _activeUserName;
+  String get activeUserId => _activeUserId;
+  bool get isFirebaseSession => _firebaseSession;
   bool get isOffline => _isOffline;
   int get pendingSyncCount => _pendingSyncReports.length;
   ReportDraft? get currentDraft => _currentDraft;
@@ -148,20 +166,118 @@ class CitizenStore extends ChangeNotifier {
   }
 
   void syncOfflineReports() {
-    if (_pendingSyncReports.isNotEmpty) {
-      _pendingSyncReports.clear();
-      notifyListeners();
+    if (_pendingSyncReports.isEmpty) return;
+    final pending = List.of(_pendingSyncReports);
+    _pendingSyncReports.clear();
+    notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      for (final report in pending) {
+        unawaited(
+          _repository.createReport(report).catchError((Object e) {
+            debugPrint('syncOfflineReports error: $e');
+            return report.id;
+          }),
+        );
+      }
     }
   }
 
-  void saveDraft(ReportDraft draft) {
+  void saveDraft(ReportDraft draft, {bool notify = true}) {
     _currentDraft = draft;
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 
   void clearDraft() {
+    if (_currentDraft == null) return;
     _currentDraft = null;
     notifyListeners();
+  }
+
+  /// Connects or disconnects live Cloud Firestore streams when user auth state
+  /// changes. When [firebaseSession] is false (offline demo / unit tests),
+  /// keeps in-memory [demoReports].
+  void syncSession({
+    required String userId,
+    required String userName,
+    required bool firebaseSession,
+  }) {
+    final sessionChanged =
+        _firebaseSession != firebaseSession || _activeUserId != userId;
+    _activeUserId = userId;
+    _activeUserName = userName;
+
+    if (!sessionChanged) {
+      notifyListeners();
+      return;
+    }
+
+    _reportsSub?.cancel();
+    _reportsSub = null;
+    _firebaseSession = firebaseSession && _useFirebase && _repository != null;
+
+    if (!_firebaseSession) {
+      _reports
+        ..clear()
+        ..addAll(demoReports);
+      _commentsByReport.clear();
+      _upvotedReportIds.clear();
+      _checkedUpvoteReportIds.clear();
+      notifyListeners();
+      return;
+    }
+
+    _reportsSub = _repository!
+        .watchReports(currentUserId: userId)
+        .listen(
+          (remoteReports) async {
+            final visible = remoteReports.where((r) => !r.isDeleted).toList();
+            final uncheckedIds = [
+              for (final r in visible)
+                if (_checkedUpvoteReportIds.add(r.id)) r.id,
+            ];
+            if (uncheckedIds.isNotEmpty) {
+              final newlyUpvoted = await _repository.fetchUpvotedReportIds(
+                reportIds: uncheckedIds,
+                userId: userId,
+              );
+              _upvotedReportIds.addAll(newlyUpvoted);
+            }
+
+            _reports
+              ..clear()
+              ..addAll(
+                visible.map(
+                  (r) => r.copyWith(
+                    isUpvoted: _upvotedReportIds.contains(r.id),
+                    comments: _commentsByReport[r.id] ?? r.comments,
+                  ),
+                ),
+              );
+            notifyListeners();
+          },
+          onError: (Object error) {
+            debugPrint('CitizenStore.watchReports error: $error');
+          },
+        );
+  }
+
+  Future<void> loadComments(String reportId) async {
+    if (!_firebaseSession || _repository == null) return;
+    try {
+      final fetched = await _repository.fetchComments(reportId);
+      _commentsByReport[reportId] = fetched;
+      final index = _reports.indexWhere((r) => r.id == reportId);
+      if (index != -1) {
+        _reports[index] = _reports[index].copyWith(
+          comments: fetched,
+          commentsCount: fetched.length,
+        );
+        notifyListeners();
+      }
+    } catch (error) {
+      debugPrint('CitizenStore.loadComments error: $error');
+    }
   }
 
   List<CityReport> get reports => List.unmodifiable(_reports);
@@ -206,7 +322,8 @@ class CitizenStore extends ChangeNotifier {
     return List.unmodifiable(tasks);
   }
 
-  /// Tasks already sent by [officerId] to the Operator.
+  /// Tasks already sent by [officerId] to the Operator (awaiting verification,
+  /// revision requested, or verified).
   List<CityReport> historyTasksForOfficer(String officerId) {
     const historyStatuses = {
       AssignmentStatus.awaitingVerification,
@@ -228,6 +345,8 @@ class CitizenStore extends ChangeNotifier {
     return List.unmodifiable(tasks);
   }
 
+  /// Petugas Stage 1: accept the special assignment from Operator.
+  /// Intentionally does NOT change the public [CityReport.status].
   bool acceptAssignment(String reportId, {required String officerId}) {
     final index = _reports.indexWhere((r) => r.id == reportId);
     if (index == -1) return false;
@@ -239,16 +358,30 @@ class CitizenStore extends ChangeNotifier {
       return false;
     }
 
-    _reports[index] = report.copyWith(
-      assignment: assignment.copyWith(
-        status: AssignmentStatus.accepted,
-        acceptedAt: DateTime.now(),
-      ),
+    final updatedAssignment = assignment.copyWith(
+      status: AssignmentStatus.accepted,
+      acceptedAt: DateTime.now(),
     );
+    _reports[index] = report.copyWith(assignment: updatedAssignment);
     notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      unawaited(
+        _repository
+            .updateOfficerAssignment(
+              reportId: reportId,
+              assignment: updatedAssignment,
+            )
+            .catchError((Object e) {
+              debugPrint('acceptAssignment sync error: $e');
+            }),
+      );
+    }
     return true;
   }
 
+  /// Petugas Stage 2: start field work on an accepted assignment.
+  /// Intentionally does NOT change the public [CityReport.status].
   bool startAssignmentWork(String reportId, {required String officerId}) {
     final index = _reports.indexWhere((r) => r.id == reportId);
     if (index == -1) return false;
@@ -260,16 +393,31 @@ class CitizenStore extends ChangeNotifier {
       return false;
     }
 
-    _reports[index] = report.copyWith(
-      assignment: assignment.copyWith(
-        status: AssignmentStatus.inProgress,
-        startedAt: DateTime.now(),
-      ),
+    final updatedAssignment = assignment.copyWith(
+      status: AssignmentStatus.inProgress,
+      startedAt: DateTime.now(),
     );
+    _reports[index] = report.copyWith(assignment: updatedAssignment);
     notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      unawaited(
+        _repository
+            .updateOfficerAssignment(
+              reportId: reportId,
+              assignment: updatedAssignment,
+            )
+            .catchError((Object e) {
+              debugPrint('startAssignmentWork sync error: $e');
+            }),
+      );
+    }
     return true;
   }
 
+  /// Petugas Stage 3: upload evidence photos + handling notes (or obstacle
+  /// reason) and submit to Operator for verification.
+  /// Intentionally does NOT change the public [CityReport.status].
   bool submitAssignmentReport({
     required String reportId,
     required String officerId,
@@ -293,16 +441,28 @@ class CitizenStore extends ChangeNotifier {
       return false;
     }
 
-    _reports[index] = report.copyWith(
-      assignment: assignment.copyWith(
-        status: AssignmentStatus.awaitingVerification,
-        outcome: outcome,
-        officerNote: cleanNote,
-        evidencePhotoPaths: List.unmodifiable(evidencePhotoPaths),
-        submittedAt: DateTime.now(),
-      ),
+    final updatedAssignment = assignment.copyWith(
+      status: AssignmentStatus.awaitingVerification,
+      outcome: outcome,
+      officerNote: cleanNote,
+      evidencePhotoPaths: List.unmodifiable(evidencePhotoPaths),
+      submittedAt: DateTime.now(),
     );
+    _reports[index] = report.copyWith(assignment: updatedAssignment);
     notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      unawaited(
+        _repository
+            .submitOfficerReport(
+              report: report,
+              assignment: updatedAssignment,
+            )
+            .catchError((Object e) {
+              debugPrint('submitAssignmentReport sync error: $e');
+            }),
+      );
+    }
     return true;
   }
 
@@ -317,17 +477,22 @@ class CitizenStore extends ChangeNotifier {
     required bool isAnonymous,
     required int severity,
   }) {
+    final now = DateTime.now();
     final newReport = CityReport(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: now.microsecondsSinceEpoch.toString(),
+      authorId: _activeUserId,
+      authorName: isAnonymous ? 'Warga Anonim' : _activeUserName,
       title: title,
       description: description,
       category: category,
       address: address,
       latitude: latitude,
       longitude: longitude,
-      createdAt: DateTime.now(),
+      createdAt: now,
+      updatedAt: now,
       votes: 0,
       comments: const [],
+      commentsCount: 0,
       status: ReportStatus.reported,
       isMine: true,
       isAnonymous: isAnonymous,
@@ -341,6 +506,15 @@ class CitizenStore extends ChangeNotifier {
     _reports.insert(0, newReport);
     _currentDraft = null;
     notifyListeners();
+
+    if (!_isOffline && _firebaseSession && _repository != null) {
+      unawaited(
+        _repository.createReport(newReport).catchError((Object e) {
+          debugPrint('addReport sync error: $e');
+          return newReport.id;
+        }),
+      );
+    }
   }
 
   void toggleUpvote(String reportId) {
@@ -349,11 +523,32 @@ class CitizenStore extends ChangeNotifier {
 
     final report = _reports[index];
     if (report.isMine) return;
+    final wasUpvoted = report.isUpvoted;
+    if (wasUpvoted) {
+      _upvotedReportIds.remove(reportId);
+    } else {
+      _upvotedReportIds.add(reportId);
+    }
+    _checkedUpvoteReportIds.add(reportId);
     _reports[index] = report.copyWith(
-      votes: report.votes + (report.isUpvoted ? -1 : 1),
-      isUpvoted: !report.isUpvoted,
+      votes: report.votes + (wasUpvoted ? -1 : 1),
+      isUpvoted: !wasUpvoted,
     );
     notifyListeners();
+
+    if (_firebaseSession && _repository != null && _activeUserId.isNotEmpty) {
+      unawaited(
+        _repository
+            .toggleUpvote(
+              reportId: reportId,
+              userId: _activeUserId,
+              currentlyUpvoted: wasUpvoted,
+            )
+            .catchError((Object e) {
+              debugPrint('toggleUpvote sync error: $e');
+            }),
+      );
+    }
   }
 
   void addComment(String reportId, String message) {
@@ -361,54 +556,82 @@ class CitizenStore extends ChangeNotifier {
     if (index == -1) return;
 
     final report = _reports[index];
+    final authorShort = _activeUserName.split(' ').first;
+    final comment = ReportComment(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      authorId: _activeUserId,
+      author: authorShort,
+      message: message,
+      createdAt: DateTime.now(),
+    );
+    final nextComments = [...report.comments, comment];
+    _commentsByReport[reportId] = nextComments;
     _reports[index] = report.copyWith(
-      comments: [
-        ...report.comments,
-        ReportComment(
-          author: _activeUserName.split(' ').first,
-          message: message,
-          createdAt: DateTime.now(),
-        ),
-      ],
+      comments: nextComments,
+      commentsCount: report.effectiveCommentsCount + 1,
     );
     notifyListeners();
+
+    if (_firebaseSession && _repository != null && _activeUserId.isNotEmpty) {
+      unawaited(
+        _repository
+            .addComment(
+              reportId: reportId,
+              authorId: _activeUserId,
+              authorName: authorShort,
+              message: message,
+            )
+            .catchError((Object e) {
+              debugPrint('addComment sync error: $e');
+            }),
+      );
+    }
   }
 
   void removeReport(String reportId) {
     _reports.removeWhere((report) => report.id == reportId && report.isMine);
+    _pendingSyncReports.removeWhere((report) => report.id == reportId);
     notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      unawaited(
+        _repository.deleteReport(reportId).catchError((Object e) {
+          debugPrint('removeReport sync error: $e');
+        }),
+      );
+    }
   }
 
   // AI Analysis simulation (1-click Gemini Multimodal photo analysis)
   Map<String, dynamic> analyzePhotoWithAi(String categoryHint) {
     return switch (categoryHint) {
       'Jalan' => {
-          'category': 'Jalan',
-          'severity': 4,
-          'title': 'Kerusakan Aspal Jalan Berlubang',
-          'description':
-              'Terlihat lubang jalan berdiameter ±40 cm dengan kedalaman 8 cm pada permukaan jalan utama. Berpotensi membahayakan pengendara roda dua.',
-          'aiSummary':
-              'Lubang jalan signifikan di jalur utama yang berisiko membahayakan lalu lintas.',
-        },
+        'category': 'Jalan',
+        'severity': 4,
+        'title': 'Kerusakan Aspal Jalan Berlubang',
+        'description':
+            'Terlihat lubang jalan berdiameter ±40 cm dengan kedalaman 8 cm pada permukaan jalan utama. Berpotensi membahayakan pengendara roda dua.',
+        'aiSummary':
+            'Lubang jalan signifikan di jalur utama yang berisiko membahayakan lalu lintas.',
+      },
       'Sampah' => {
-          'category': 'Sampah',
-          'severity': 3,
-          'title': 'Tumpukan Sampah di Pinggir Jalan',
-          'description':
-              'Penyertaan sampah organik dan limbah rumah tangga meluap di sekitar kontainer. Menimbulkan bau tidak sedap.',
-          'aiSummary':
-              'Tumpukan sampah meluap di area publik yang membutuhkan pengangkutan segera.',
-        },
+        'category': 'Sampah',
+        'severity': 3,
+        'title': 'Tumpukan Sampah di Pinggir Jalan',
+        'description':
+            'Penyertaan sampah organik dan limbah rumah tangga meluap di sekitar kontainer. Menimbulkan bau tidak sedap.',
+        'aiSummary':
+            'Tumpukan sampah meluap di area publik yang membutuhkan pengangkutan segera.',
+      },
       'Banjir & Drainase' => {
-          'category': 'Banjir & Drainase',
-          'severity': 4,
-          'title': 'Sumbatan Gorong-gorong dan Genangan Air',
-          'description':
-              'Saluran drainase tertutup sampah plastik sehingga aliran air tersumbat dan meluap ke badan jalan saat hujan.',
-          'aiSummary':
-              'Genangan air akibat saluran drainase tersumbat sampah plastik.',
-        },
+        'category': 'Banjir & Drainase',
+        'severity': 4,
+        'title': 'Sumbatan Gorong-gorong dan Genangan Air',
+        'description':
+            'Saluran drainase tertutup sampah plastik sehingga aliran air tersumbat dan meluap ke badan jalan saat hujan.',
+        'aiSummary':
+            'Genangan air akibat saluran drainase tersumbat sampah plastik.',
+      },
       'Lampu Jalan' => {
           'category': 'Lampu Jalan',
           'severity': 3,
@@ -426,13 +649,13 @@ class CitizenStore extends ChangeNotifier {
           'aiSummary': 'Dahan pohon retak dan miring yang berisiko tumbang ke jalan.',
         },
       _ => {
-          'category': categoryHint,
-          'severity': 3,
-          'title': 'Kerusakan Fasilitas Publik Kota',
-          'description':
-              'Kerusakan fasilitas umum memerlukan pemeriksaan dan perbaikan oleh unit teknis terkait.',
-          'aiSummary': 'Laporan masalah fasilitas kota memerlukan penanganan.',
-        },
+        'category': categoryHint,
+        'severity': 3,
+        'title': 'Kerusakan Fasilitas Publik Kota',
+        'description':
+            'Kerusakan fasilitas umum memerlukan pemeriksaan dan perbaikan oleh unit teknis terkait.',
+        'aiSummary': 'Laporan masalah fasilitas kota memerlukan penanganan.',
+      },
     };
   }
 
@@ -471,7 +694,7 @@ class CitizenStore extends ChangeNotifier {
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       text: displayPrompt,
       isUser: true,
-      timestamp: DateTime.now(),
+      timestamp: now,
     );
     _chatHistory.add(userMsg);
     notifyListeners();
@@ -530,19 +753,21 @@ class CitizenStore extends ChangeNotifier {
     }
 
     final aiMsg = ChatMessage(
-      id: (DateTime.now().microsecondsSinceEpoch + 1).toString(),
-      text: aiReplyText,
+      id: (now.microsecondsSinceEpoch + 1).toString(),
+      text: _generateAiResponse(prompt),
       isUser: false,
       timestamp: DateTime.now(),
       relatedReportIds: searchResult.reports.map((r) => r.id).toList(),
       reportDistancesMeters: searchResult.distancesMeters,
     );
-
-    _chatHistory.add(aiMsg);
+    _chatHistory
+      ..add(userMsg)
+      ..add(aiMsg);
     notifyListeners();
   }
 
   void clearChatHistory() {
+    if (_chatHistory.isEmpty) return;
     _chatHistory.clear();
     notifyListeners();
   }
@@ -1221,15 +1446,19 @@ class CitizenStore extends ChangeNotifier {
 
   // Notifications methods
   void markAllNotificationsAsRead() {
+    var changed = false;
     for (var i = 0; i < _notifications.length; i++) {
-      _notifications[i] = _notifications[i].copyWith(isRead: true);
+      if (!_notifications[i].isRead) {
+        _notifications[i] = _notifications[i].copyWith(isRead: true);
+        changed = true;
+      }
     }
-    notifyListeners();
+    if (changed) notifyListeners();
   }
 
   void markNotificationAsRead(String id) {
     final index = _notifications.indexWhere((n) => n.id == id);
-    if (index != -1) {
+    if (index != -1 && !_notifications[index].isRead) {
       _notifications[index] = _notifications[index].copyWith(isRead: true);
       notifyListeners();
     }
@@ -1265,5 +1494,11 @@ class CitizenStore extends ChangeNotifier {
         isRead: true,
       ),
     ];
+  }
+
+  @override
+  void dispose() {
+    _reportsSub?.cancel();
+    super.dispose();
   }
 }

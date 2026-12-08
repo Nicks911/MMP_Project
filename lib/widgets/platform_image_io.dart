@@ -7,6 +7,8 @@ Widget buildLocalFileImage(
   BoxFit fit = BoxFit.cover,
   double? width,
   double? height,
+  int? cacheWidth,
+  int? cacheHeight,
   ImageErrorWidgetBuilder? errorBuilder,
 }) {
   return Image.file(
@@ -14,6 +16,9 @@ Widget buildLocalFileImage(
     fit: fit,
     width: width,
     height: height,
+    cacheWidth: cacheWidth,
+    cacheHeight: cacheHeight,
+    gaplessPlayback: true,
     errorBuilder: errorBuilder,
   );
 }

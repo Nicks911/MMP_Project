@@ -1,0 +1,647 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model (KotaKu Lapor)
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId} (matches Firebase Auth UID)
+    // Fields (contains PII - owner-only or admin read):
+    //   - id: string (required, immutable, == userId)
+    //   - name: string (required, 2..60 chars)
+    //   - email: string (required, immutable for non-admin, valid email <= 120 chars)
+    //   - role: string (required, enum: warga|operator|petugas|admin, admin-only change)
+    //   - isSuspended: bool (required, admin-only change)
+    //   - suspendedReason: string (optional, <= 300 chars)
+    //   - points: int (required, >= 0, admin-only change)
+    //   - badgesCount: int (required, >= 0, admin-only change)
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp (required)
+    //
+    // Collection: reports
+    // Document ID: {reportId}
+    // Fields:
+    //   - id: string (required, immutable, == reportId)
+    //   - authorId: string (required, immutable, == request.auth.uid on create)
+    //   - authorName: string (required, immutable, 1..80 chars)
+    //   - title: string (required, 3..120 chars)
+    //   - description: string (required, 5..2000 chars)
+    //   - category: string (required, enum)
+    //   - address: string (required, 3..300 chars)
+    //   - latitude: number (required, -90..90)
+    //   - longitude: number (required, -180..180)
+    //   - severity: int (required, 1..5)
+    //   - status: string (required, enum: reported|inProgress|done|cannotResolve; NEVER writable by Petugas)
+    //   - isAnonymous: bool (required, immutable)
+    //   - isPinned: bool (required, admin-only change)
+    //   - isDeleted: bool (required, admin-only change)
+    //   - votes: int (required, >= 0, atomic +1/-1 paired with upvotes/{uid})
+    //   - commentsCount: int (required, >= 0, atomic +1 paired with comments/{commentId})
+    //   - lastCommentId: string (optional, paired with comments/{lastCommentId} on comment create)
+    //   - photoPath: string (optional, <= 1000 chars)
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp (required)
+    //   - assignment: map (optional, created/verified by Operator, progressed by assigned Petugas)
+    //
+    // Subcollection: reports/{reportId}/comments/{commentId}
+    //   - id: string (required, == commentId)
+    //   - authorId: string (required, immutable, == request.auth.uid)
+    //   - authorName: string (required, immutable, 1..60 chars)
+    //   - message: string (required, 1..1000 chars)
+    //   - isDeleted: bool (required)
+    //   - createdAt: timestamp (required, immutable)
+    //
+    // Subcollection: reports/{reportId}/upvotes/{uid}
+    //   - userId: string (required, == uid)
+    //   - createdAt: timestamp (required)
+    //
+    // Collection: assignment_logs
+    // Document ID: {logId}
+    //   - id: string (required, == logId)
+    //   - reportId: string (required, immutable)
+    //   - reportTitle: string (required, immutable, 3..120 chars)
+    //   - reportAddress: string (required, immutable, 3..300 chars)
+    //   - officerId: string (required, immutable, == request.auth.uid on create)
+    //   - officerName: string (required, immutable, 2..60 chars)
+    //   - outcome: string (required, immutable, enum: resolved|constrained)
+    //   - officerNote: string (required, immutable, 5..500 chars)
+    //   - evidencePhotoPaths: list<string> (required, immutable, 1..5 items, each <= 1000 chars)
+    //   - assignmentStatus: string (required, enum: awaitingVerification|needsRevision|verified)
+    //   - submittedAt: timestamp (required, immutable)
+    //   - verificationNote: string (optional, <= 500 chars)
+    //   - verifiedAt: timestamp (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserProfile() {
+      return isAuthenticated() && exists(userDocPath(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return hasUserProfile() && currentUserData().isSuspended == false;
+    }
+
+    function isAdmin() {
+      return isActiveUser() && currentUserData().role == 'admin';
+    }
+
+    function isOperator() {
+      return isActiveUser() && currentUserData().role == 'operator';
+    }
+
+    function isPetugas() {
+      return isActiveUser() && currentUserData().role == 'petugas';
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 120 &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidPhotoList(listData) {
+      return listData is list &&
+        listData.size() >= 1 &&
+        listData.size() <= 5 &&
+        validString(listData[0], 1, 1000) &&
+        (listData.size() < 2 || validString(listData[1], 1, 1000)) &&
+        (listData.size() < 3 || validString(listData[2], 1, 1000)) &&
+        (listData.size() < 4 || validString(listData[3], 1, 1000)) &&
+        (listData.size() < 5 || validString(listData[4], 1, 1000));
+    }
+
+    function isValidOptionalPhotoList(listData) {
+      return listData is list &&
+        listData.size() <= 5 &&
+        (listData.size() < 1 || validString(listData[0], 1, 1000)) &&
+        (listData.size() < 2 || validString(listData[1], 1, 1000)) &&
+        (listData.size() < 3 || validString(listData[2], 1, 1000)) &&
+        (listData.size() < 4 || validString(listData[3], 1, 1000)) &&
+        (listData.size() < 5 || validString(listData[4], 1, 1000));
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'id',
+          'name',
+          'email',
+          'role',
+          'isSuspended',
+          'suspendedReason',
+          'points',
+          'badgesCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields(data, [
+          'id',
+          'name',
+          'email',
+          'role',
+          'isSuspended',
+          'points',
+          'badgesCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id == userId &&
+        validString(data.name, 2, 60) &&
+        isValidEmail(data.email) &&
+        data.role in ['warga', 'operator', 'petugas', 'admin'] &&
+        data.isSuspended is bool &&
+        (!('suspendedReason' in data) || data.suspendedReason == null || validString(data.suspendedReason, 0, 300)) &&
+        data.points is int && data.points >= 0 && data.points <= 1000000 &&
+        data.badgesCount is int && data.badgesCount >= 0 && data.badgesCount <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'Jalan',
+        'Sampah',
+        'Banjir & Drainase',
+        'Lampu Jalan',
+        'Fasilitas Umum',
+        'Pohon Tumbang'
+      ];
+    }
+
+    function isValidPublicStatus(status) {
+      return status in ['reported', 'inProgress', 'done', 'cannotResolve'];
+    }
+
+    function isValidAssignmentMap(a) {
+      return a is map &&
+        hasOnlyAllowedFields(a, [
+          'officerId',
+          'officerName',
+          'assignedById',
+          'assignedByName',
+          'assignedAt',
+          'priority',
+          'status',
+          'operatorInstruction',
+          'acceptedAt',
+          'startedAt',
+          'submittedAt',
+          'outcome',
+          'officerNote',
+          'evidencePhotoPaths',
+          'revisionNote'
+        ]) &&
+        hasRequiredFields(a, [
+          'officerId',
+          'officerName',
+          'assignedByName',
+          'assignedAt',
+          'priority',
+          'status',
+          'operatorInstruction',
+          'officerNote',
+          'evidencePhotoPaths',
+          'revisionNote'
+        ]) &&
+        validString(a.officerId, 1, 128) &&
+        validString(a.officerName, 2, 60) &&
+        (!('assignedById' in a) || validString(a.assignedById, 1, 128)) &&
+        validString(a.assignedByName, 2, 60) &&
+        a.assignedAt is timestamp &&
+        a.priority in ['low', 'medium', 'high'] &&
+        a.status in [
+          'pendingAcceptance',
+          'accepted',
+          'inProgress',
+          'awaitingVerification',
+          'needsRevision',
+          'verified'
+        ] &&
+        validString(a.operatorInstruction, 0, 500) &&
+        (!('acceptedAt' in a) || a.acceptedAt == null || a.acceptedAt is timestamp) &&
+        (!('startedAt' in a) || a.startedAt == null || a.startedAt is timestamp) &&
+        (!('submittedAt' in a) || a.submittedAt == null || a.submittedAt is timestamp) &&
+        (!('outcome' in a) || a.outcome == null || a.outcome in ['resolved', 'constrained']) &&
+        validString(a.officerNote, 0, 500) &&
+        isValidOptionalPhotoList(a.evidencePhotoPaths) &&
+        validString(a.revisionNote, 0, 500);
+    }
+
+    function isValidReportDoc(data, reportId) {
+      return hasOnlyAllowedFields(data, [
+          'id',
+          'authorId',
+          'authorName',
+          'title',
+          'description',
+          'category',
+          'address',
+          'latitude',
+          'longitude',
+          'severity',
+          'status',
+          'isAnonymous',
+          'isPinned',
+          'isDeleted',
+          'votes',
+          'commentsCount',
+          'lastCommentId',
+          'photoPath',
+          'createdAt',
+          'updatedAt',
+          'assignment'
+        ]) &&
+        hasRequiredFields(data, [
+          'id',
+          'authorId',
+          'authorName',
+          'title',
+          'description',
+          'category',
+          'address',
+          'latitude',
+          'longitude',
+          'severity',
+          'status',
+          'isAnonymous',
+          'isPinned',
+          'isDeleted',
+          'votes',
+          'commentsCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id == reportId &&
+        validString(data.authorId, 1, 128) &&
+        validString(data.authorName, 1, 80) &&
+        validString(data.title, 3, 120) &&
+        validString(data.description, 5, 2000) &&
+        isValidCategory(data.category) &&
+        validString(data.address, 3, 300) &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        data.severity is int && data.severity >= 1 && data.severity <= 5 &&
+        isValidPublicStatus(data.status) &&
+        data.isAnonymous is bool &&
+        data.isPinned is bool &&
+        data.isDeleted is bool &&
+        data.votes is int && data.votes >= 0 &&
+        data.commentsCount is int && data.commentsCount >= 0 &&
+        (!('lastCommentId' in data) || data.lastCommentId == null || validString(data.lastCommentId, 1, 128)) &&
+        (!('photoPath' in data) || data.photoPath == null || validString(data.photoPath, 1, 1000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('assignment' in data) || data.assignment == null || isValidAssignmentMap(data.assignment));
+    }
+
+    function isValidReportCreate(data, reportId) {
+      return isValidReportDoc(data, reportId) &&
+        data.authorId == request.auth.uid &&
+        data.status == 'reported' &&
+        data.votes == 0 &&
+        data.commentsCount == 0 &&
+        data.isPinned == false &&
+        data.isDeleted == false &&
+        (!('assignment' in data) || data.assignment == null);
+    }
+
+    function isValidReportVoteUpdate(reportId) {
+      let upvotePath = /databases/$(database)/documents/reports/$(reportId)/upvotes/$(request.auth.uid);
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes']) &&
+        request.auth.uid != resource.data.authorId &&
+        math.abs(request.resource.data.votes - resource.data.votes) == 1 &&
+        (
+          (request.resource.data.votes > resource.data.votes &&
+            !exists(upvotePath) &&
+            getAfter(upvotePath) != null) ||
+          (request.resource.data.votes < resource.data.votes &&
+            exists(upvotePath) &&
+            getAfter(upvotePath) == null)
+        );
+    }
+
+    function isValidReportCommentCounterUpdate(reportId) {
+      let commentId = request.resource.data.lastCommentId;
+      let commentPath = /databases/$(database)/documents/reports/$(reportId)/comments/$(commentId);
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount', 'lastCommentId']) &&
+        validString(commentId, 1, 128) &&
+        request.resource.data.commentsCount == resource.data.commentsCount + 1 &&
+        !exists(commentPath) &&
+        getAfter(commentPath) != null;
+    }
+
+    // Petugas can ONLY update internal assignment stages; public status MUST remain unchanged.
+    function isValidOfficerAssignmentUpdate() {
+      let prev = resource.data.assignment;
+      let next = request.resource.data.assignment;
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assignment', 'updatedAt']) &&
+        request.resource.data.status == resource.data.status &&
+        prev != null &&
+        next != null &&
+        prev.officerId == request.auth.uid &&
+        next.officerId == prev.officerId &&
+        next.officerName == prev.officerName &&
+        next.assignedByName == prev.assignedByName &&
+        next.assignedAt == prev.assignedAt &&
+        next.priority == prev.priority &&
+        next.operatorInstruction == prev.operatorInstruction &&
+        next.revisionNote == prev.revisionNote &&
+        (
+          (prev.status == 'pendingAcceptance' && next.status == 'accepted' && next.acceptedAt is timestamp) ||
+          (prev.status == 'accepted' && next.status == 'inProgress' && next.startedAt is timestamp) ||
+          (prev.status in ['inProgress', 'needsRevision'] &&
+            next.status == 'awaitingVerification' &&
+            next.submittedAt is timestamp &&
+            next.outcome in ['resolved', 'constrained'] &&
+            validString(next.officerNote, 5, 500) &&
+            isValidPhotoList(next.evidencePhotoPaths))
+        );
+    }
+
+    function isValidOperatorReportUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'assignment',
+          'updatedAt'
+        ]) &&
+        areImmutableFieldsUnchanged([
+          'id',
+          'authorId',
+          'authorName',
+          'title',
+          'description',
+          'category',
+          'address',
+          'latitude',
+          'longitude',
+          'severity',
+          'isAnonymous',
+          'isPinned',
+          'isDeleted',
+          'votes',
+          'commentsCount',
+          'createdAt'
+        ]);
+    }
+
+    function isValidAdminReportUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'isPinned',
+          'isDeleted',
+          'title',
+          'description',
+          'updatedAt'
+        ]) &&
+        areImmutableFieldsUnchanged([
+          'id',
+          'authorId',
+          'authorName',
+          'createdAt',
+          'votes',
+          'commentsCount'
+        ]);
+    }
+
+    function isValidCommentCreate(data, commentId) {
+      return hasOnlyAllowedFields(data, [
+          'id',
+          'authorId',
+          'authorName',
+          'message',
+          'isDeleted',
+          'createdAt'
+        ]) &&
+        hasRequiredFields(data, [
+          'id',
+          'authorId',
+          'authorName',
+          'message',
+          'isDeleted',
+          'createdAt'
+        ]) &&
+        data.id == commentId &&
+        data.authorId == request.auth.uid &&
+        validString(data.authorName, 1, 60) &&
+        validString(data.message, 1, 1000) &&
+        data.isDeleted == false &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCommentModeration(data) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'isDeleted',
+          'message'
+        ]) &&
+        data.isDeleted == true &&
+        data.message == '<telah dihapus admin>';
+    }
+
+    function isValidAssignmentLogCreate(data, logId) {
+      return hasOnlyAllowedFields(data, [
+          'id',
+          'reportId',
+          'reportTitle',
+          'reportAddress',
+          'officerId',
+          'officerName',
+          'outcome',
+          'officerNote',
+          'evidencePhotoPaths',
+          'assignmentStatus',
+          'submittedAt',
+          'verificationNote',
+          'verifiedAt'
+        ]) &&
+        hasRequiredFields(data, [
+          'id',
+          'reportId',
+          'reportTitle',
+          'reportAddress',
+          'officerId',
+          'officerName',
+          'outcome',
+          'officerNote',
+          'evidencePhotoPaths',
+          'assignmentStatus',
+          'submittedAt'
+        ]) &&
+        data.id == logId &&
+        validString(data.reportId, 1, 128) &&
+        validString(data.reportTitle, 3, 120) &&
+        validString(data.reportAddress, 3, 300) &&
+        data.officerId == request.auth.uid &&
+        validString(data.officerName, 2, 60) &&
+        data.outcome in ['resolved', 'constrained'] &&
+        validString(data.officerNote, 5, 500) &&
+        isValidPhotoList(data.evidencePhotoPaths) &&
+        data.assignmentStatus == 'awaitingVerification' &&
+        data.submittedAt is timestamp;
+    }
+
+    function isValidAssignmentLogUpdate(data) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'assignmentStatus',
+          'verificationNote',
+          'verifiedAt'
+        ]) &&
+        data.assignmentStatus in ['awaitingVerification', 'needsRevision', 'verified'] &&
+        (!('verificationNote' in data) || data.verificationNote == null || validString(data.verificationNote, 0, 500)) &&
+        (!('verifiedAt' in data) || data.verifiedAt == null || data.verifiedAt is timestamp);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      // Strictly protect PII (email): readable only by the owner or an Admin.
+      allow read: if isOwner(userId) || isAdmin();
+
+      // Self-registration is locked to role == 'warga' and non-suspended.
+      allow create: if isAuthenticated() &&
+        isValidUser(request.resource.data, userId) &&
+        (
+          (isOwner(userId) &&
+            request.resource.data.role == 'warga' &&
+            request.resource.data.isSuspended == false &&
+            request.resource.data.points == 0 &&
+            request.resource.data.badgesCount == 0) ||
+          isAdmin()
+        );
+
+      // Users cannot elevate their own role, points, badges, or unsuspend themselves.
+      allow update: if isAuthenticated() &&
+        isValidUser(request.resource.data, userId) &&
+        (
+          (isOwner(userId) &&
+            isActiveUser() &&
+            areImmutableFieldsUnchanged([
+              'id',
+              'email',
+              'role',
+              'isSuspended',
+              'suspendedReason',
+              'points',
+              'badgesCount',
+              'createdAt'
+            ])) ||
+          (isAdmin() && areImmutableFieldsUnchanged(['id', 'createdAt']))
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow read: if isActiveUser();
+
+      allow create: if isActiveUser() &&
+        isValidReportCreate(request.resource.data, reportId);
+
+      allow update: if isActiveUser() &&
+        isValidReportDoc(request.resource.data, reportId) &&
+        (
+          isValidReportVoteUpdate(reportId) ||
+          isValidReportCommentCounterUpdate(reportId) ||
+          (isPetugas() && isValidOfficerAssignmentUpdate()) ||
+          (isOperator() && isValidOperatorReportUpdate()) ||
+          (isAdmin() && isValidAdminReportUpdate())
+        );
+
+      allow delete: if isAdmin() ||
+        (isActiveUser() &&
+          resource.data.authorId == request.auth.uid &&
+          resource.data.status == 'reported' &&
+          resource.data.commentsCount == 0);
+
+      match /comments/{commentId} {
+        allow read: if isActiveUser() &&
+          exists(/databases/$(database)/documents/reports/$(reportId));
+
+        allow create: if isActiveUser() &&
+          exists(/databases/$(database)/documents/reports/$(reportId)) &&
+          isValidCommentCreate(request.resource.data, commentId);
+
+        allow update: if isAdmin() &&
+          isValidCommentModeration(request.resource.data);
+
+        allow delete: if isAdmin();
+      }
+
+      match /upvotes/{uid} {
+        allow read: if isActiveUser() &&
+          exists(/databases/$(database)/documents/reports/$(reportId));
+
+        allow create: if isActiveUser() &&
+          isOwner(uid) &&
+          exists(/databases/$(database)/documents/reports/$(reportId)) &&
+          get(/databases/$(database)/documents/reports/$(reportId)).data.authorId != uid &&
+          hasOnlyAllowedFields(request.resource.data, ['userId', 'createdAt']) &&
+          hasRequiredFields(request.resource.data, ['userId', 'createdAt']) &&
+          request.resource.data.userId == uid &&
+          request.resource.data.createdAt is timestamp;
+
+        allow delete: if isActiveUser() && isOwner(uid);
+      }
+    }
+
+    match /assignment_logs/{logId} {
+      allow read: if isActiveUser() &&
+        (resource.data.officerId == request.auth.uid || isOperator() || isAdmin());
+
+      allow create: if isPetugas() &&
+        isValidAssignmentLogCreate(request.resource.data, logId);
+
+      allow update: if (isOperator() || isAdmin()) &&
+        isValidAssignmentLogUpdate(request.resource.data);
+
+      allow delete: if isAdmin();
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
