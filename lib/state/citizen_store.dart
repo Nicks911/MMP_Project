@@ -694,7 +694,7 @@ class CitizenStore extends ChangeNotifier {
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       text: displayPrompt,
       isUser: true,
-      timestamp: now,
+      timestamp: DateTime.now(),
     );
     _chatHistory.add(userMsg);
     notifyListeners();
@@ -753,8 +753,8 @@ class CitizenStore extends ChangeNotifier {
     }
 
     final aiMsg = ChatMessage(
-      id: (now.microsecondsSinceEpoch + 1).toString(),
-      text: _generateAiResponse(prompt),
+      id: (DateTime.now().microsecondsSinceEpoch + 1).toString(),
+      text: aiReplyText,
       isUser: false,
       timestamp: DateTime.now(),
       relatedReportIds: searchResult.reports.map((r) => r.id).toList(),
