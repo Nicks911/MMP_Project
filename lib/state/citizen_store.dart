@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../data/demo_reports.dart';
 import '../models/city_report.dart';
@@ -34,19 +35,46 @@ class ReportDraft {
       photoPath == null;
 }
 
-/// AI Assistant Chat Message model.
+/// AI Assistant Chat Message model with optional related report IDs.
 class ChatMessage {
   const ChatMessage({
     required this.id,
     required this.text,
     required this.isUser,
     required this.timestamp,
+    this.relatedReportIds = const [],
+    this.reportDistancesMeters = const {},
   });
 
   final String id;
   final String text;
   final bool isUser;
   final DateTime timestamp;
+  final List<String> relatedReportIds;
+  final Map<String, double> reportDistancesMeters;
+}
+
+/// Result of searching reports for an AI assistant prompt.
+class ReportSearchMatch {
+  const ReportSearchMatch({
+    required this.reports,
+    required this.pickedKeywords,
+    required this.pickedLocations,
+    required this.rangeMeters,
+    required this.distancesMeters,
+    required this.isFallbackNewest,
+    required this.usedOutOfRangeFallback,
+    required this.isQuestion,
+  });
+
+  final List<CityReport> reports;
+  final List<String> pickedKeywords;
+  final List<String> pickedLocations;
+  final double? rangeMeters;
+  final Map<String, double> distancesMeters;
+  final bool isFallbackNewest;
+  final bool usedOutOfRangeFallback;
+  final bool isQuestion;
 }
 
 /// Notification Item model.
@@ -389,6 +417,14 @@ class CitizenStore extends ChangeNotifier {
               'Fasilitas penerangan jalan umum (PJU) padam pada malam hari. Kondisi lokasi gelap dan minim visibilitas.',
           'aiSummary': 'Fasilitas PJU mati yang membuat area jalan gelap.',
         },
+      'Pohon Tumbang' => {
+          'category': 'Pohon Tumbang',
+          'severity': 5,
+          'title': 'Dahan Pohon Rimbun Membahayakan Jalan',
+          'description':
+              'Dahan pohon besar tampak miring dan retak mengarah ke jalur kendaraan. Perlu pemangkasan darurat.',
+          'aiSummary': 'Dahan pohon retak dan miring yang berisiko tumbang ke jalan.',
+        },
       _ => {
           'category': categoryHint,
           'severity': 3,
@@ -400,24 +436,106 @@ class CitizenStore extends ChangeNotifier {
     };
   }
 
+  static const double defaultCenterLatitude = -6.9147;
+  static const double defaultCenterLongitude = 107.6098;
+
+  static const Set<String> _chatStopwords = {
+    'yang', 'dan', 'atau', 'dari', 'untuk', 'dalam', 'pada', 'dengan', 'cara',
+    'bagaimana', 'apa', 'saja', 'ada', 'apakah', 'bisa', 'saya', 'aku', 'tolong',
+    'cari', 'carikan', 'tampilkan', 'lihat', 'cek', 'laporan', 'lapor', 'masalah',
+    'kota', 'radius', 'jarak', 'sekitar', 'terdekat', 'dekat', 'terbaru', 'baru',
+    'di', 'ke', 'ini', 'itu', 'the', 'and', 'for', 'with', 'near',
+    'within', 'range', 'report', 'reports', 'show', 'find', 'new', 'newest',
+    'latest', 'meter', 'kilometer', 'km', 'm', 'semua', 'area', 'wilayah',
+  };
+
   // AI Assistant Chat methods
-  void sendChatMessage(String prompt) {
+  void sendChatMessage(
+    String prompt, {
+    String? keyword,
+    double? rangeMeters,
+    double? centerLat,
+    double? centerLng,
+  }) {
+    final trimmedPrompt = prompt.trim();
+    if (trimmedPrompt.isEmpty && (keyword == null || keyword.trim().isEmpty)) {
+      return;
+    }
+
+    final displayPrompt = trimmedPrompt.isNotEmpty
+        ? trimmedPrompt
+        : 'Cari laporan "${keyword!.trim()}"'
+              '${rangeMeters != null ? ' dalam radius ${_formatDistance(rangeMeters)}' : ''}';
+
     final userMsg = ChatMessage(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
-      text: prompt,
+      text: displayPrompt,
       isUser: true,
       timestamp: DateTime.now(),
     );
     _chatHistory.add(userMsg);
     notifyListeners();
 
-    // Generate AI response tailored for KotaKu Lapor
-    final aiReplyText = _generateAiResponse(prompt);
+    final searchResult = searchReportsForPrompt(
+      displayPrompt,
+      keyword: keyword,
+      rangeMeters: rangeMeters,
+      centerLat: centerLat,
+      centerLng: centerLng,
+    );
+
+    var aiReplyText = _generateAiResponse(
+      displayPrompt,
+      pickedKeywords: searchResult.pickedKeywords,
+      pickedLocations: searchResult.pickedLocations,
+      rangeMeters: searchResult.rangeMeters,
+      matchedCount: searchResult.reports.length,
+      hasMatches: searchResult.reports.isNotEmpty,
+      isQuestion: searchResult.isQuestion,
+      isFallbackNewest: searchResult.isFallbackNewest,
+      usedOutOfRangeFallback: searchResult.usedOutOfRangeFallback,
+    );
+
+    if (searchResult.reports.isNotEmpty) {
+      final summaryParts = <String>[
+        if (searchResult.pickedKeywords.isNotEmpty)
+          searchResult.pickedKeywords.join(', '),
+        if (searchResult.pickedLocations.isNotEmpty)
+          'area ${searchResult.pickedLocations.join(', ')}',
+      ];
+      final kwLabel = summaryParts.isNotEmpty
+          ? summaryParts.join(' • ')
+          : 'semua topik';
+      final rangeLabel = searchResult.rangeMeters != null
+          ? ' dalam radius ${_formatDistance(searchResult.rangeMeters!)}'
+          : '';
+
+      if (searchResult.usedOutOfRangeFallback) {
+        aiReplyText +=
+            '\n\n📌 **Laporan terbaru yang cocok di luar radius ($kwLabel):**';
+      } else if (searchResult.isFallbackNewest) {
+        aiReplyText +=
+            '\n\n📌 **Laporan terbaru saat ini:**';
+      } else {
+        aiReplyText +=
+            '\n\n📌 **Laporan Terkait ($kwLabel$rangeLabel):**';
+      }
+
+      for (final r in searchResult.reports) {
+        final dist = searchResult.distancesMeters[r.id];
+        final distText = dist != null ? ' • ${_formatDistance(dist)}' : '';
+        aiReplyText +=
+            '\n• **${r.title}** (${r.status.label}$distText) — ${r.address}';
+      }
+    }
+
     final aiMsg = ChatMessage(
       id: (DateTime.now().microsecondsSinceEpoch + 1).toString(),
       text: aiReplyText,
       isUser: false,
       timestamp: DateTime.now(),
+      relatedReportIds: searchResult.reports.map((r) => r.id).toList(),
+      reportDistancesMeters: searchResult.distancesMeters,
     );
 
     _chatHistory.add(aiMsg);
@@ -429,35 +547,676 @@ class CitizenStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  String _generateAiResponse(String prompt) {
+  String _formatDistance(double meters) {
+    if (meters < 1000) {
+      return '${meters.round()} m';
+    }
+    final km = meters / 1000;
+    return km == km.roundToDouble()
+        ? '${km.toInt()} km'
+        : '${km.toStringAsFixed(1)} km';
+  }
+
+  double? _extractRangeMetersFromPrompt(String p) {
+    final regex = RegExp(r'(\d+(?:[.,]\d+)?)\s*(km|kilometer|m|meter)\b');
+    final match = regex.firstMatch(p);
+    if (match != null) {
+      final rawNum = match.group(1)!.replaceAll(',', '.');
+      final value = double.tryParse(rawNum);
+      final unit = match.group(2)!;
+      if (value != null && value > 0) {
+        if (unit == 'km' || unit == 'kilometer') {
+          return value * 1000;
+        }
+        return value;
+      }
+    }
+    if (p.contains('terdekat') || p.contains('sekitar') || p.contains('dekat')) {
+      return 1000;
+    }
+    return null;
+  }
+
+  List<String> _extractLocationKeywords(String prompt) {
     final p = prompt.toLowerCase();
-    if (p.contains('lampu') || p.contains('mati')) {
-      return 'Untuk melaporkan lampu jalan mati:\n\n'
-          '1. Buka tab "Lapor" (ikon pengeras suara di tengah bilah navigasi).\n'
-          '2. Ambil foto lampu jalan yang mati.\n'
-          '3. Tentukan titik lokasi GPS pada mini map.\n'
-          '4. Pilih kategori "Lampu Jalan".\n'
-          '5. Kirim laporan. Operator akan menugaskan petugas teknis PJU untuk melakukan penggantian modul.';
-    } else if (p.contains('kategori') || p.contains('masalah')) {
-      return 'Kategori masalah kota yang dapat dilaporkan di KotaKu Lapor:\n\n'
-          '• Jalan: Jalan berlubang, trotoar rusak, marka jalan pudar.\n'
-          '• Sampah: Tumpukan sampah liar, TPS meluap, limbah cair.\n'
-          '• Banjir & Drainase: Gorong-gorong tersumbat, genangan air jalan.\n'
-          '• Lampu Jalan: PJU padam, tiang penerangan miring/rusak.\n'
-          '• Fasilitas Umum: Halte rusak, bangku taman patah, rambu rusak.\n'
-          '• Pohon Tumbang: Dahan rimbun membahayakan, pohon miring/tumbang.';
-    } else if (p.contains('alur') || p.contains('penanganan')) {
-      return 'Alur Penanganan Laporan KotaKu Lapor:\n\n'
-          '1. Warga mengirim laporan → Status publik: "Dilaporkan".\n'
-          '2. Operator meninjau & menugaskan Petugas → Status publik: "Diproses".\n'
-          '3. Petugas menangani di lapangan & unggah foto bukti.\n'
-          '4. Operator memverifikasi bukti penanganan:\n'
-          '   - Jika sesuai → Status publik: "Selesai".\n'
-          '   - Jika ada kendala terjustifikasi → Status publik: "Tidak Dapat Diselesaikan".\n'
-          '   - Jika bukti kurang → Operator meminta revisi ke Petugas.';
+    final found = <String>{};
+
+    // 1. Extract phrase after Indonesian/English location prepositions
+    final locRegex = RegExp(
+      r'\b(?:di|daerah|kota|area|wilayah|kecamatan|kelurahan|dekat|sekitar|in|near)\s+([a-z0-9.\-\s]{2,32})',
+    );
+    const stopAfterLoc = {
+      'yang', 'apakah', 'ada', 'dalam', 'radius', 'jarak', 'terbaru', 'baru',
+      'berapa', 'bagaimana', 'gimana', 'kenapa', 'mengapa', 'dan', 'atau',
+      'dengan', 'untuk', 'saat', 'ini', 'itu', 'tidak', 'gak', 'nggak',
+      'sekitar', 'dekat', 'saja', 'tolong', 'cari', 'carikan', 'laporan',
+    };
+
+    for (final match in locRegex.allMatches(p)) {
+      final raw = match.group(1)!.trim();
+      final words = raw
+          .replaceAll(RegExp(r'[?!,;:]'), ' ')
+          .trim()
+          .split(RegExp(r'\s+'));
+      final kept = <String>[];
+      for (final w in words) {
+        if (stopAfterLoc.contains(w) ||
+            RegExp(r'^\d+(?:[.,]\d+)?(?:km|m|meter|kilometer)?$').hasMatch(w)) {
+          break;
+        }
+        kept.add(w);
+        if (kept.length >= 3) break;
+      }
+      final phrase = kept.join(' ').trim();
+      if (phrase.length >= 2 &&
+          phrase != 'mana' &&
+          phrase != 'sini' &&
+          phrase != 'situ' &&
+          phrase != 'kota') {
+        found.add(phrase);
+      }
     }
 
-    return 'Halo! Saya Asisten Kota. Saya siap membantu Anda mengenai panduan pelaporan masalah kota, status penanganan, atau informasi layanan publik. Silakan tanyakan hal yang ingin Anda ketahui!';
+    // 2. Also detect known city/street/place tokens present in current reports
+    for (final report in _reports) {
+      final addrParts = report.address
+          .toLowerCase()
+          .split(RegExp(r'[,]+'))
+          .map((s) => s.trim())
+          .where((s) => s.length >= 3);
+      for (final part in addrParts) {
+        if (p.contains(part)) {
+          found.add(part);
+        } else {
+          // Check individual meaningful words of the address (e.g. "braga", "merdeka", "sukajadi")
+          for (final token in part.split(RegExp(r'\s+'))) {
+            final clean = token.replaceAll('.', '');
+            if (clean.length >= 4 &&
+                clean != 'jalan' &&
+                clean != 'taman' &&
+                clean != 'halte' &&
+                RegExp('\\b${RegExp.escape(clean)}\\b').hasMatch(p)) {
+              found.add(clean);
+            }
+          }
+        }
+      }
+    }
+
+    return found.toList();
+  }
+
+  bool _isQuestionSentence(String prompt) {
+    final trimmed = prompt.trim();
+    if (trimmed.endsWith('?')) return true;
+    final p = trimmed.toLowerCase();
+    return RegExp(
+      r'\b(apakah|apa|adakah|bagaimana|gimana|kenapa|mengapa|kapan|dimana|di mana|siapa|berapa|bisakah|bolehkah|mana|how|what|where|when|why|is there|are there)\b',
+    ).hasMatch(p);
+  }
+
+  bool _isAskingHandlingSteps(String prompt) {
+    final p = prompt.toLowerCase();
+    return RegExp(
+      r'\b(cara|bagaimana|gimana|langkah|panduan|tutorial|prosedur|syarat|alur|how to)\b',
+    ).hasMatch(p);
+  }
+
+  List<String> _extractKeywords(
+    String prompt, {
+    String? explicitKeyword,
+    List<String> excludeLocations = const [],
+  }) {
+    if (explicitKeyword != null && explicitKeyword.trim().isNotEmpty) {
+      return [explicitKeyword.trim().toLowerCase()];
+    }
+
+    var cleaned = prompt
+        .toLowerCase()
+        .replaceAll(RegExp(r'\d+(?:[.,]\d+)?\s*(km|kilometer|m|meter)\b'), ' ')
+        .replaceAll(RegExp(r'[^\w\s]'), ' ');
+
+    final locTokens = excludeLocations
+        .expand((loc) => loc.toLowerCase().split(RegExp(r'[\s.]+')))
+        .where((t) => t.isNotEmpty)
+        .toSet();
+
+    final tokens = cleaned
+        .split(RegExp(r'\s+'))
+        .where((w) =>
+            w.length >= 2 &&
+            !_chatStopwords.contains(w) &&
+            !locTokens.contains(w) &&
+            double.tryParse(w) == null)
+        .toSet()
+        .toList();
+
+    return tokens;
+  }
+
+  String? _inferCategoryFromText(String text) {
+    final p = text.toLowerCase();
+    if (p.contains('jalan') ||
+        p.contains('lubang') ||
+        p.contains('berlubang') ||
+        p.contains('aspal') ||
+        p.contains('trotoar')) {
+      return 'Jalan';
+    }
+    if (p.contains('sampah') ||
+        p.contains('tps') ||
+        p.contains('limbah') ||
+        p.contains('bau') ||
+        p.contains('tumpukan')) {
+      return 'Sampah';
+    }
+    if (p.contains('banjir') ||
+        p.contains('drainase') ||
+        p.contains('selokan') ||
+        p.contains('gorong') ||
+        p.contains('genangan') ||
+        p.contains('saluran')) {
+      return 'Banjir & Drainase';
+    }
+    if (p.contains('lampu') ||
+        p.contains('pju') ||
+        p.contains('mati') ||
+        p.contains('gelap') ||
+        p.contains('penerangan')) {
+      return 'Lampu Jalan';
+    }
+    if (p.contains('fasilitas') ||
+        p.contains('halte') ||
+        p.contains('taman') ||
+        p.contains('bangku') ||
+        p.contains('trotoar')) {
+      return 'Fasilitas Umum';
+    }
+    if (p.contains('pohon') || p.contains('tumbang') || p.contains('dahan')) {
+      return 'Pohon Tumbang';
+    }
+    return null;
+  }
+
+  /// Extracts active matching reports from prompt keywords, category, and range,
+  /// sorted newest-first, and ensures at least the newest report is shown when
+  /// searching or when no in-range match is found.
+  List<CityReport> findMatchingReportsForPrompt(
+    String prompt, {
+    String? keyword,
+    double? rangeMeters,
+    double? centerLat,
+    double? centerLng,
+  }) {
+    return searchReportsForPrompt(
+      prompt,
+      keyword: keyword,
+      rangeMeters: rangeMeters,
+      centerLat: centerLat,
+      centerLng: centerLng,
+    ).reports;
+  }
+
+  ReportSearchMatch searchReportsForPrompt(
+    String prompt, {
+    String? keyword,
+    double? rangeMeters,
+    double? centerLat,
+    double? centerLng,
+  }) {
+    final p = prompt.toLowerCase().trim();
+    final isQuestion = _isQuestionSentence(prompt);
+    final effectiveRange = rangeMeters ?? _extractRangeMetersFromPrompt(p);
+    final pickedLocations = _extractLocationKeywords(p);
+    final pickedKeywords = _extractKeywords(
+      p,
+      explicitKeyword: keyword,
+      excludeLocations: pickedLocations,
+    );
+
+    final origin = LatLng(
+      centerLat ?? defaultCenterLatitude,
+      centerLng ?? defaultCenterLongitude,
+    );
+    const distanceCalc = Distance();
+    final distances = <String, double>{};
+    for (final report in _reports) {
+      distances[report.id] = distanceCalc.as(
+        LengthUnit.Meter,
+        origin,
+        LatLng(report.latitude, report.longitude),
+      );
+    }
+
+    final allSortedByNewest = List<CityReport>.of(_reports)
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    if (p.isEmpty &&
+        pickedKeywords.isEmpty &&
+        pickedLocations.isEmpty &&
+        effectiveRange == null) {
+      return ReportSearchMatch(
+        reports: const [],
+        pickedKeywords: const [],
+        pickedLocations: const [],
+        rangeMeters: null,
+        distancesMeters: distances,
+        isFallbackNewest: false,
+        usedOutOfRangeFallback: false,
+        isQuestion: isQuestion,
+      );
+    }
+
+    final keywordQueryText = pickedKeywords.isNotEmpty
+        ? pickedKeywords.join(' ')
+        : p;
+    final targetCategory = _inferCategoryFromText(keywordQueryText);
+
+    bool matchesLocation(CityReport report) {
+      if (pickedLocations.isEmpty) return true;
+      final addrLower = report.address.toLowerCase();
+      final titleLower = report.title.toLowerCase();
+      final descLower = report.description.toLowerCase();
+      for (final loc in pickedLocations) {
+        if (addrLower.contains(loc) ||
+            titleLower.contains(loc) ||
+            descLower.contains(loc)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    bool matchesKeywordOrCategory(CityReport report) {
+      if (pickedKeywords.isEmpty && targetCategory == null) {
+        return true;
+      }
+      if (targetCategory != null && report.category == targetCategory) {
+        return true;
+      }
+      final titleLower = report.title.toLowerCase();
+      final descLower = report.description.toLowerCase();
+      final addrLower = report.address.toLowerCase();
+      final catLower = report.category.toLowerCase();
+      for (final word in pickedKeywords) {
+        if (titleLower.contains(word) ||
+            descLower.contains(word) ||
+            addrLower.contains(word) ||
+            catLower.contains(word) ||
+            report.comments.any((c) => c.message.toLowerCase().contains(word))) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // Prefer reports matching BOTH keyword/category AND location; if none, relax to either
+    final bothMatches = allSortedByNewest
+        .where((r) => matchesKeywordOrCategory(r) && matchesLocation(r))
+        .toList();
+    final keywordMatches = bothMatches.isNotEmpty
+        ? bothMatches
+        : allSortedByNewest
+            .where((r) =>
+                (pickedKeywords.isNotEmpty && matchesKeywordOrCategory(r)) ||
+                (pickedLocations.isNotEmpty && matchesLocation(r)))
+            .toList();
+
+    final inRangeMatches = effectiveRange == null
+        ? keywordMatches
+        : keywordMatches
+            .where((r) => (distances[r.id] ?? double.infinity) <= effectiveRange)
+            .toList();
+
+    if (inRangeMatches.isNotEmpty) {
+      return ReportSearchMatch(
+        reports: inRangeMatches.take(3).toList(),
+        pickedKeywords: pickedKeywords,
+        pickedLocations: pickedLocations,
+        rangeMeters: effectiveRange,
+        distancesMeters: distances,
+        isFallbackNewest: false,
+        usedOutOfRangeFallback: false,
+        isQuestion: isQuestion,
+      );
+    }
+
+    // Fallback 1: keyword/location matched outside range -> at least show the newest matching one
+    if (keywordMatches.isNotEmpty && effectiveRange != null) {
+      return ReportSearchMatch(
+        reports: keywordMatches.take(1).toList(),
+        pickedKeywords: pickedKeywords,
+        pickedLocations: pickedLocations,
+        rangeMeters: effectiveRange,
+        distancesMeters: distances,
+        isFallbackNewest: false,
+        usedOutOfRangeFallback: true,
+        isQuestion: isQuestion,
+      );
+    }
+
+    // Fallback 2: no keyword/location match at all -> at least show the newest report overall
+    final isExplicitReportSearch =
+        (keyword != null && keyword.trim().isNotEmpty) ||
+        effectiveRange != null ||
+        pickedLocations.isNotEmpty ||
+        p.contains('laporan') ||
+        p.contains('cari') ||
+        p.contains('terbaru') ||
+        p.contains('baru') ||
+        p.contains('kasus') ||
+        p.contains('report') ||
+        pickedKeywords.isNotEmpty;
+
+    if (isExplicitReportSearch && allSortedByNewest.isNotEmpty) {
+      return ReportSearchMatch(
+        reports: allSortedByNewest.take(1).toList(),
+        pickedKeywords: pickedKeywords,
+        pickedLocations: pickedLocations,
+        rangeMeters: effectiveRange,
+        distancesMeters: distances,
+        isFallbackNewest: true,
+        usedOutOfRangeFallback: false,
+        isQuestion: isQuestion,
+      );
+    }
+
+    return ReportSearchMatch(
+      reports: const [],
+      pickedKeywords: pickedKeywords,
+      pickedLocations: pickedLocations,
+      rangeMeters: effectiveRange,
+      distancesMeters: distances,
+      isFallbackNewest: false,
+      usedOutOfRangeFallback: false,
+      isQuestion: isQuestion,
+    );
+  }
+
+  /// Context-aware AI Response Generator analyzing specific words/sentences from user input.
+  String _generateAiResponse(
+    String prompt, {
+    List<String> pickedKeywords = const [],
+    List<String> pickedLocations = const [],
+    double? rangeMeters,
+    int matchedCount = 0,
+    bool hasMatches = false,
+    bool isQuestion = false,
+    bool isFallbackNewest = false,
+    bool usedOutOfRangeFallback = false,
+  }) {
+    final p = prompt.toLowerCase().trim();
+    final askingSteps = _isAskingHandlingSteps(p);
+
+    // 1. Salam / Sapaan
+    if (p.contains('halo') ||
+        p.contains('hai') ||
+        p.contains('pagi') ||
+        p.contains('siang') ||
+        p.contains('sore') ||
+        p.contains('malam') ||
+        p.contains('assalamu') ||
+        p.contains('permisi')) {
+      return 'Halo ${_activeUserName.split(' ').first}! Saya Asisten Kota AI. '
+          'Ada yang bisa saya bantu terkait pelaporan masalah kota, cek status penanganan, atau panduan penggunaan aplikasi KotaKu Lapor hari ini?';
+    }
+
+    // 2. Jalan / Lubang / Aspal / Trotoar (hanya jika meminta langkah/cara)
+    if (askingSteps &&
+        (p.contains('jalan') ||
+            p.contains('lubang') ||
+            p.contains('berlubang') ||
+            p.contains('aspal') ||
+            p.contains('trotoar') ||
+            p.contains('marka') ||
+            p.contains('paving'))) {
+      return 'Untuk melaporkan kerusakan **Jalan atau Trotoar**:\n\n'
+          '1. Ketuk tombol **Lapor** (ikon pengeras suara di tengah navigasi bawah).\n'
+          '2. Foto lokasi jalan berlubang atau trotoar rusak dari jarak ideal.\n'
+          '3. Gunakan tombol **"Analisis dengan AI"** untuk mendeteksi ukuran lubang dan tingkat keparahan otomatis.\n'
+          '4. Tentukan titik lokasi pada mini map.\n'
+          '5. Pilih kategori **Jalan** dan tekan **Kirim Laporan**.\n\n'
+          'Operator akan memeriksa dan meneruskan penugasan penambalan jalan ke Petugas Dinas Bina Marga.';
+    }
+
+    // 3. Sampah / TPS / Tumpukan / Bau (hanya jika meminta langkah/cara)
+    if (askingSteps &&
+        (p.contains('sampah') ||
+            p.contains('tps') ||
+            p.contains('tumpukan') ||
+            p.contains('bau') ||
+            p.contains('limbah') ||
+            p.contains('plastik') ||
+            p.contains('kontainer'))) {
+      return 'Untuk masalah **Sampah atau Kebersihan Kota**:\n\n'
+          '• Pilih kategori **Sampah** pada form laporan.\n'
+          '• Sertakan foto tumpukan sampah atau kontainer TPS yang meluap.\n'
+          '• Tentukan tingkat keparahan (1–5) sesuai dampak lingkungan atau bau.\n'
+          '• Laporan akan langsung masuk ke radar Operator untuk dijadwalkan pengangkutan oleh tim Dinas Lingkungan Hidup.';
+    }
+
+    // 4. Banjir / Drainase / Selokan / Gorong-gorong / Genangan (hanya jika meminta langkah/cara)
+    if (askingSteps &&
+        (p.contains('banjir') ||
+            p.contains('drainase') ||
+            p.contains('selokan') ||
+            p.contains('gorong') ||
+            p.contains('genangan') ||
+            p.contains('luapan') ||
+            p.contains('air'))) {
+      return 'Untuk penanganan **Banjir & Drainase tersumbat**:\n\n'
+          '1. Foto mulut gorong-gorong atau genangan air di lokasi.\n'
+          '2. Pilih kategori **Banjir & Drainase**.\n'
+          '3. Jika genangan cukup dalam dan mengganggu lalu lintas, atur tingkat keparahan ke **4 atau 5**.\n'
+          '4. Aplikasi akan otomatis memeriksa apakah ada laporan serupa dalam radius 100m untuk menghindari pendaftaran ganda.\n\n'
+          'Tim evakuasi/pembersihan drainase akan segera ditugaskan oleh Operator.';
+    }
+
+    // 5. Lampu Jalan / PJU / Mati / Gelap (hanya jika meminta langkah/cara)
+    if (askingSteps &&
+        (p.contains('lampu') ||
+            p.contains('pju') ||
+            p.contains('mati') ||
+            p.contains('gelap') ||
+            p.contains('penerangan') ||
+            p.contains('tiang'))) {
+      return 'Untuk melaporkan **Lampu Jalan (PJU) Mati**:\n\n'
+          '1. Foto tiang/lampu penerangan yang padam.\n'
+          '2. Tentukan titik lokasi presisi menggunakan GPS & Kompas.\n'
+          '3. Pilih kategori **Lampu Jalan**.\n'
+          '4. Setelah dikirim, Operator akan menugaskan petugas teknis PJU untuk pengecekan panel listrik & perbaikan lampu.';
+    }
+
+    // 6. Pohon Tumbang / Dahan Rimbun (hanya jika meminta langkah/cara)
+    if (askingSteps &&
+        (p.contains('pohon') ||
+            p.contains('tumbang') ||
+            p.contains('rimbun') ||
+            p.contains('dahan') ||
+            p.contains('ranting') ||
+            p.contains('roboh'))) {
+      return 'Untuk kondisi **Pohon Tumbang / Dahan Membahayakan**:\n\n'
+          '• Kondisi ini termasuk dalam kategori darurat publik.\n'
+          '• Foto posisi dahan/pohon dan arah kemiringannya.\n'
+          '• Pilih kategori **Pohon Tumbang** dan atur keparahan ke **5** jika menutupi akses jalan raya.\n'
+          '• Admin dan Operator akan memberikan penanganan prioritas tinggi ke tim pertamanan & pemadam kebakaran.';
+    }
+
+    // 7. Fasilitas Umum / Halte / Taman / Bangku (hanya jika meminta langkah/cara)
+    if (askingSteps &&
+        (p.contains('fasilitas') ||
+            p.contains('halte') ||
+            p.contains('taman') ||
+            p.contains('bangku') ||
+            p.contains('rambu') ||
+            p.contains('publik'))) {
+      return 'Untuk kerusakan **Fasilitas Umum** (Halte, Bangku Taman, Rambu Jalan, dll):\n\n'
+          '• Foto bagian fasilitas yang rusak atau tidak dapat difungsikan.\n'
+          '• Pilih kategori **Fasilitas Umum**.\n'
+          '• Jelaskan secara singkat pada deskripsi mengenai dampaknya bagi warga sekitar.';
+    }
+
+    // 8. Anonim / Rahasia / Identitas
+    if (p.contains('anonim') ||
+        p.contains('rahasia') ||
+        p.contains('privasi') ||
+        p.contains('nama') ||
+        p.contains('sembunyi')) {
+      return 'Mengenai **Privasi & Laporan Anonim**:\n\n'
+          '• Saat membuat laporan, Anda dapat mengaktifkan sakelar **"Kirim sebagai Anonim"**.\n'
+          '• Nama Anda akan disembunyikan dan hanya ditampilkan sebagai *"Warga Anonim"* pada forum publik.\n'
+          '• Anda juga dapat mengaktifkan opsi anonim secara default di menu **Profil → Pengaturan**.';
+    }
+
+    // 9. Status Laporan / Alur Penanganan
+    if (p.contains('status') ||
+        p.contains('alur') ||
+        p.contains('diproses') ||
+        p.contains('selesai') ||
+        p.contains('verifikasi') ||
+        p.contains('revisi')) {
+      return 'Penjelasan **Status Laporan di KotaKu Lapor**:\n\n'
+          '1. **Dilaporkan**: Laporan baru masuk dan tampil di feed/peta publik.\n'
+          '2. **Diproses**: Operator telah menerbitkan penugasan resmi kepada Petugas lapangan.\n'
+          '3. **Selesai**: Petugas telah menyelesaikan pengerjaan & Operator memverifikasi kelayakan foto bukti lapangan.\n'
+          '4. **Tidak Dapat Diselesaikan**: Terjadi kendala terjustifikasi di lapangan (misal galian utilitas berizin).\n'
+          '5. **Perlu Revisi**: Operator meminta Petugas memperbaiki/melengkapi foto bukti kerja.';
+    }
+
+    // 10. Peran / Aktor (Warga, Operator, Petugas, Admin)
+    if (p.contains('peran') ||
+        p.contains('aktor') ||
+        p.contains('operator') ||
+        p.contains('petugas') ||
+        p.contains('admin') ||
+        p.contains('role')) {
+      return 'Aplikasi KotaKu Lapor memiliki **4 Peran Utama**:\n\n'
+          '• **Warga**: Mengunggah laporan, berdiskusi, memberikan dukungan (upvote), dan memantau status.\n'
+          '• **Operator**: Memantau feed/peta, menugaskan Petugas, memverifikasi foto bukti kerja, & menetapkan status publik.\n'
+          '• **Petugas**: Menerima tugas, melaksanakan pengerjaan lapangan, & mengunggah foto bukti penanganan.\n'
+          '• **Admin**: Mengelola akun pengguna (ubah role & suspend), moderasi soft-delete, menyematkan (*pin*) laporan darurat, & statistik kota.';
+    }
+
+    // 11. Dukungan / Upvote / Poin / Lencana
+    if (p.contains('dukung') ||
+        p.contains('upvote') ||
+        p.contains('poin') ||
+        p.contains('lencana') ||
+        p.contains('badge') ||
+        p.contains('kontribusi')) {
+      return 'Mengenai **Dukungan (Upvote) & Gamifikasi Poin**:\n\n'
+          '• Setiap akun warga dapat menekan **Dukung** 1x pada laporan warga lain untuk membantu menaikkan prioritas penanganan.\n'
+          '• Laporan dengan dukungan terbanyak dapat diurutkan pada feed forum.\n'
+          '• Anda mendapatkan **Poin Kontribusi** untuk setiap laporan terverifikasi dan dapat membuka lencana kontributor (*Pelapor Aktif*, *Penjaga Jalan*, *Warga Peduli*).';
+    }
+
+    // 12. Guncang HP / Sensor
+    if (p.contains('guncang') ||
+        p.contains('shake') ||
+        p.contains('sensor') ||
+        p.contains('akselerometer')) {
+      return 'Fitur **Guncang HP untuk Lapor Cepat**:\n\n'
+          '• Buka menu **Profil → Pengaturan**.\n'
+          '• Aktifkan sakelar *"Guncang HP untuk Lapor Cepat"*.\n'
+          '• Saat perangkat diguncang, sensor accelerometer akan membuka form laporan dengan konfirmasi 3 detik anti-salah pemicu.';
+    }
+
+    // 13. Mode Offline & Sinkronisasi
+    if (p.contains('offline') ||
+        p.contains('internet') ||
+        p.contains('koneksi') ||
+        p.contains('sinkron') ||
+        p.contains('draft')) {
+      return 'Fitur **Mode Offline-First**:\n\n'
+          '• Bila internet terputus, foto dan isi laporan akan tersimpan aman pada penyimpanan lokal SQLite.\n'
+          '• Banner kuning *"Mode offline"* akan muncul untuk memberi tahu antrean sinkronisasi.\n'
+          '• Saat koneksi internet kembali aktif, data otomatis terunggah ke Cloudinary & Firestore tanpa duplikasi.';
+    }
+
+    // 14. Ekspor PDF & Berbagi
+    if (p.contains('pdf') ||
+        p.contains('ekspor') ||
+        p.contains('cetak') ||
+        p.contains('whatsapp') ||
+        p.contains('bagikan') ||
+        p.contains('share')) {
+      return 'Mengenai **Ekspor PDF & Berbagi**:\n\n'
+          '• Buka halaman **Detail Laporan**.\n'
+          '• Ketuk menu titik tiga di pojok kanan atas.\n'
+          '• Pilih **Ekspor PDF** untuk mengunduh arsip dokumen resmi laporan beserta foto bukti dan linimasa status.\n'
+          '• Pilih **Bagikan** untuk mengirimkan ringkasan laporan & tautan ke grup WhatsApp warga.';
+    }
+
+    // 15. Fitur AI / Gemini / Analisis Foto
+    if (p.contains('ai') ||
+        p.contains('gemini') ||
+        p.contains('analisis') ||
+        p.contains('foto') ||
+        p.contains('otomatis')) {
+      return 'Integrasi **Gemini AI di KotaKu Lapor**:\n\n'
+          '1. **Analisis Foto Multimodal 1-Klik**: Di form laporan, AI mendeteksi objek kerusakan, menyarankan kategori, tingkat keparahan (1–5), dan menyusun draf deskripsi formal.\n'
+          '2. **Asisten Kota**: Tempat Anda bertanya panduan layanan kota, alur laporan, dan lokasi fasilitas publik secara interaktif.';
+    }
+
+    // 16. Ucapan Terima Kasih
+    if (p.contains('terima kasih') ||
+        p.contains('makasih') ||
+        p.contains('thanks') ||
+        p.contains('mantap') ||
+        p.contains('keren') ||
+        p.contains('ok') ||
+        p.contains('oke')) {
+      return 'Sama-sama ${_activeUserName.split(' ').first}! Senang bisa membantu. Jangan ragu untuk bertanya lagi jika membutuhkan panduan seputar layanan kota.';
+    }
+
+    // 17. Adaptasi Pertanyaan vs Pernyataan dengan kata kunci topik & daerah/kota
+    if (hasMatches ||
+        pickedKeywords.isNotEmpty ||
+        pickedLocations.isNotEmpty ||
+        rangeMeters != null) {
+      final topicText = pickedKeywords.isNotEmpty
+          ? '**${pickedKeywords.join(', ')}**'
+          : 'laporan kota';
+      final locationText = pickedLocations.isNotEmpty
+          ? ' di area **${pickedLocations.join(', ')}**'
+          : '';
+      final rangeText = rangeMeters != null
+          ? ' dalam radius **${_formatDistance(rangeMeters)}**'
+          : '';
+
+      if (isQuestion) {
+        if (usedOutOfRangeFallback) {
+          return 'Belum ditemukan laporan mengenai $topicText$locationText$rangeText, namun saya menemukan laporan terbaru yang relevan di luar radius tersebut.';
+        }
+        if (isFallbackNewest) {
+          return 'Belum ada laporan yang cocok untuk $topicText$locationText$rangeText. Berikut laporan terbaru yang masuk saat ini.';
+        }
+        if (hasMatches) {
+          return 'Ya, ditemukan **$matchedCount laporan** terkait $topicText$locationText$rangeText (diurutkan dari yang paling baru).';
+        }
+        return 'Saat ini belum ada laporan yang sesuai untuk $topicText$locationText$rangeText.';
+      } else {
+        // Pernyataan (statement)
+        if (usedOutOfRangeFallback) {
+          return 'Terima kasih atas informasinya mengenai $topicText$locationText. Belum ada laporan serupa$rangeText, namun berikut laporan terbaru yang berkaitan.';
+        }
+        if (isFallbackNewest) {
+          return 'Baik, saya catat informasi Anda mengenai $topicText$locationText. Belum ada laporan serupa yang cocok$rangeText — Anda bisa mengetuk tombol **Lapor** untuk membuatnya, atau lihat laporan terbaru berikut.';
+        }
+        return 'Baik, saya catat informasi Anda mengenai $topicText$locationText. Berikut laporan serupa yang sudah masuk$rangeText (dari yang paling baru) agar Anda bisa memantau atau memberi dukungan jika lokasinya sama.';
+      }
+    }
+
+    final words = p
+        .replaceAll(RegExp(r'[^\w\s]'), '')
+        .split(' ')
+        .where((w) => w.length > 3)
+        .toList();
+    final keywordContext = words.isNotEmpty ? words.take(3).join(', ') : prompt;
+
+    return isQuestion
+        ? 'Maaf, saya belum menemukan data spesifik mengenai "$keywordContext". Anda dapat menanyakan laporan berdasarkan topik atau daerah/kota (misalnya: *"Apakah ada jalan rusak di Bandung?"*).'
+        : 'Terima kasih atas informasinya mengenai "$keywordContext". Anda dapat menyebutkan jenis masalah dan daerah/kota agar saya bisa mencarikan laporan terkait di sekitar lokasi tersebut.';
   }
 
   // Notifications methods
