@@ -58,18 +58,61 @@ app.*.map.json
 *.aab
 *.ipa
 
-# Environment & signing secrets
+# Environment & local configuration secrets
 .env
 .env.*
+*.env
 !.env.example
+dart_defines.json
+**/dart_defines*.json
+env.json
+**/local.properties
+**/secrets.properties
+**/secrets.json
+**/secrets.yaml
+**/secrets.yml
+
+# Signing keys, keystores & certificates (Android / iOS / macOS / Play)
+**/key.properties
+**/signing.properties
+**/upload-keystore*
+**/release-keystore*
 *.jks
 *.keystore
+*.bks
 *.p12
+*.pfx
+*.p8
+*.pem
+*.key
+*.pk8
+*.cer
+*.crt
+*.der
+*.gpg
 *.mobileprovision
+
+# Cloud / Firebase / OAuth service credentials & CLI artifacts
 service-account*.json
+*service-account*.json
 *firebase-adminsdk*.json
+client_secret*.json
+*credentials*.json
+google-play-key*.json
+.firebase/
 firebase-debug.log*
 firestore-debug.log*
+ui-debug.log*
+pubsub-debug.log*
+database-debug.log*
+auth-debug.log*
+firebase-export-*
+
+# Local tooling & temporary databases
+node_modules/
+*.sqlite
+*.sqlite3
+*.db
 
 # Widget Preview related
 .widget_preview/
