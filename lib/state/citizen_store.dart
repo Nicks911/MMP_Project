@@ -133,6 +133,7 @@ class CitizenStore extends ChangeNotifier {
 
   String _activeUserName;
   String _activeUserId;
+  String? _activeUserPhotoUrl;
   bool _firebaseSession = false;
   StreamSubscription<List<CityReport>>? _reportsSub;
 
@@ -144,6 +145,7 @@ class CitizenStore extends ChangeNotifier {
 
   String get activeUserName => _activeUserName;
   String get activeUserId => _activeUserId;
+  String? get activeUserPhotoUrl => _activeUserPhotoUrl;
   bool get isFirebaseSession => _firebaseSession;
   bool get isOffline => _isOffline;
   int get pendingSyncCount => _pendingSyncReports.length;
@@ -201,11 +203,13 @@ class CitizenStore extends ChangeNotifier {
     required String userId,
     required String userName,
     required bool firebaseSession,
+    String? userPhotoUrl,
   }) {
     final sessionChanged =
         _firebaseSession != firebaseSession || _activeUserId != userId;
     _activeUserId = userId;
     _activeUserName = userName;
+    _activeUserPhotoUrl = userPhotoUrl;
 
     if (!sessionChanged) {
       notifyListeners();
@@ -482,6 +486,7 @@ class CitizenStore extends ChangeNotifier {
       id: now.microsecondsSinceEpoch.toString(),
       authorId: _activeUserId,
       authorName: isAnonymous ? 'Warga Anonim' : _activeUserName,
+      authorPhotoUrl: isAnonymous ? null : _activeUserPhotoUrl,
       title: title,
       description: description,
       category: category,

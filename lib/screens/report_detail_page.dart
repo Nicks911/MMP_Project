@@ -149,7 +149,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                         children: [
                           StatusBadge(status: report.status),
                           CategoryBadge(category: report.category),
-                          _SeverityBadge(severity: report.severity),
+                          SeverityBadge(severity: report.severity),
                           if (report.isPinned) const PinnedBadge(),
                         ],
                       ),
@@ -163,51 +163,60 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                      const SizedBox(height: 10),
+                      Row(
                         children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.person_outline_rounded,
-                                color: c.textMuted,
-                                size: 16,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                report.isAnonymous
-                                    ? 'Warga Anonim'
-                                    : report.isMine
-                                    ? widget.store.activeUserName
-                                    : 'Warga Kota',
-                                style: TextStyle(
-                                  color: c.textMuted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
+                          AuthorAvatar(
+                            name: report.displayAuthorName,
+                            initials: report.authorInitials,
+                            photoUrl: report.authorPhotoUrl,
+                            isAnonymous: report.isAnonymous,
+                            size: 34,
                           ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.access_time_rounded,
-                                color: c.textMuted,
-                                size: 15,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                _dateLabel(report.createdAt),
-                                style: TextStyle(
-                                  color: c.textMuted,
-                                  fontSize: 12,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 2,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      report.isMine && !report.isAnonymous
+                                          ? widget.store.activeUserName
+                                          : report.displayAuthorName,
+                                      style: TextStyle(
+                                        color: c.textPrimary,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      report.authorHandle,
+                                      style: TextStyle(
+                                        color: c.textMuted,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${formatReportDateTime(report.createdAt)} · ${_dateLabel(report.createdAt)} · ${report.shortCode}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: c.textMuted,
+                                    fontSize: 12,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -617,41 +626,6 @@ class _ReportPhoto extends StatelessWidget {
   }
 }
 
-class _SeverityBadge extends StatelessWidget {
-  const _SeverityBadge({required this.severity});
-
-  final int severity;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = KotaKuColors.of(context);
-    final fg = _severityColor(severity);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: c.surfaceSubtle,
-        borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.priority_high_rounded, size: 14, color: fg),
-          const SizedBox(width: 3),
-          Text(
-            'Keparahan $severity/5',
-            style: TextStyle(
-              color: c.textSecondary,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _LocationCard extends StatelessWidget {
   const _LocationCard({
     required this.address,
@@ -936,16 +910,4 @@ class _CommentTile extends StatelessWidget {
   }
 }
 
-Color _severityColor(int severity) {
-  if (severity < 3) return const Color(0xFF166534);
-  if (severity < 5) return const Color(0xFF92400E);
-  return const Color(0xFFB91C1C);
-}
-
-String _dateLabel(DateTime date) {
-  final duration = DateTime.now().difference(date);
-  if (duration.inMinutes < 1) return 'Baru saja';
-  if (duration.inMinutes < 60) return '${duration.inMinutes} mnt lalu';
-  if (duration.inHours < 24) return '${duration.inHours} jam lalu';
-  return '${duration.inDays} hari lalu';
-}
+String _dateLabel(DateTime date) => formatReportTimeAgo(date);

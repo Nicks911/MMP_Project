@@ -31,6 +31,8 @@ class CityReport {
     required this.status,
     this.authorId = '',
     this.authorName = 'Warga Kota',
+    this.authorUsername,
+    this.authorPhotoUrl,
     this.isMine = false,
     this.isAnonymous = false,
     this.isPinned = false,
@@ -57,6 +59,8 @@ class CityReport {
       id: docId,
       authorId: authorId,
       authorName: (data['authorName'] as String?) ?? 'Warga Kota',
+      authorUsername: data['authorUsername'] as String?,
+      authorPhotoUrl: data['authorPhotoUrl'] as String?,
       title: (data['title'] as String?) ?? '',
       description: (data['description'] as String?) ?? '',
       category: (data['category'] as String?) ?? 'Jalan',
@@ -89,6 +93,8 @@ class CityReport {
   final String id;
   final String authorId;
   final String authorName;
+  final String? authorUsername;
+  final String? authorPhotoUrl;
   final String title;
   final String description;
   final String category;
@@ -113,9 +119,66 @@ class CityReport {
   int get effectiveCommentsCount =>
       comments.isNotEmpty ? comments.length : (commentsCount ?? 0);
 
+  String get displayAuthorName {
+    if (isAnonymous) return 'Warga Anonim';
+    final trimmed = authorName.trim();
+    return trimmed.isNotEmpty ? trimmed : 'Warga Kota';
+  }
+
+  String get authorHandle {
+    if (isAnonymous) return '@anonim';
+    final explicit = authorUsername?.trim();
+    if (explicit != null && explicit.isNotEmpty) {
+      return explicit.startsWith('@') ? explicit : '@$explicit';
+    }
+    final normalized = displayAuthorName
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9\s]'), '')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '.');
+    return normalized.isEmpty ? '@warga.kota' : '@$normalized';
+  }
+
+  String get authorInitials {
+    if (isAnonymous) return '?';
+    final parts = displayAuthorName
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'W';
+    if (parts.length == 1) {
+      final word = parts.first;
+      return word.substring(0, word.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
+  }
+
+  String get shortCode {
+    final trimmed = id.trim();
+    if (trimmed.isEmpty) return '#LPR';
+    final reportMatch = RegExp(r'^report-(\d+)$').firstMatch(trimmed);
+    if (reportMatch != null) {
+      final numPart = reportMatch.group(1)!.padLeft(3, '0');
+      return '#LPR-$numPart';
+    }
+    final cleaned = trimmed.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase();
+    if (cleaned.length <= 4) return '#LPR-$cleaned';
+    return '#LPR-${cleaned.substring(cleaned.length - 4)}';
+  }
+
+  String get severityLabel => switch (severity) {
+    <= 1 => 'Ringan',
+    2 => 'Rendah',
+    3 => 'Sedang',
+    4 => 'Tinggi',
+    _ => 'Darurat',
+  };
+
   CityReport copyWith({
     String? authorId,
     String? authorName,
+    String? authorUsername,
+    String? authorPhotoUrl,
     String? title,
     String? description,
     int? votes,
@@ -136,6 +199,8 @@ class CityReport {
       id: id,
       authorId: authorId ?? this.authorId,
       authorName: authorName ?? this.authorName,
+      authorUsername: authorUsername ?? this.authorUsername,
+      authorPhotoUrl: authorPhotoUrl ?? this.authorPhotoUrl,
       title: title ?? this.title,
       description: description ?? this.description,
       category: category,

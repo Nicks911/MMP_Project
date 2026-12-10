@@ -53,6 +53,7 @@ class AppUser {
     required this.name,
     required this.email,
     required this.role,
+    this.photoUrl,
     this.isSuspended = false,
     this.suspendedReason,
     this.points = 0,
@@ -67,6 +68,7 @@ class AppUser {
           : 'Pengguna',
       email: (data['email'] as String?) ?? '',
       role: UserRole.fromName(data['role'] as String?),
+      photoUrl: data['photoUrl'] as String?,
       isSuspended: (data['isSuspended'] as bool?) ?? false,
       suspendedReason: data['suspendedReason'] as String?,
       points: (data['points'] as num?)?.toInt() ?? 0,
@@ -78,6 +80,7 @@ class AppUser {
   final String name;
   final String email;
   final UserRole role;
+  final String? photoUrl;
   final bool isSuspended;
   final String? suspendedReason;
   final int points;
@@ -99,6 +102,7 @@ class AppUser {
     String? name,
     String? email,
     UserRole? role,
+    String? photoUrl,
     bool? isSuspended,
     String? suspendedReason,
     int? points,
@@ -109,6 +113,7 @@ class AppUser {
       name: name ?? this.name,
       email: email ?? this.email,
       role: role ?? this.role,
+      photoUrl: photoUrl ?? this.photoUrl,
       isSuspended: isSuspended ?? this.isSuspended,
       suspendedReason: suspendedReason ?? this.suspendedReason,
       points: points ?? this.points,

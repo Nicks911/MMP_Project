@@ -3,6 +3,8 @@ import '../models/city_report.dart';
 final demoReports = <CityReport>[
   CityReport(
     id: 'report-1',
+    authorId: 'user-warga-1',
+    authorName: 'Rina Pratama',
     title: 'Jalan berlubang di dekat taman',
     description:
         'Ada beberapa lubang cukup dalam di sisi jalan. Pengendara motor '
@@ -42,6 +44,8 @@ final demoReports = <CityReport>[
   ),
   CityReport(
     id: 'report-6',
+    authorId: 'user-warga-2',
+    authorName: 'Agus Setiawan',
     title: 'Saluran air tersumbat sampah plastik',
     description:
         'Mulut drainase di pinggir jalan tertutup tumpukan plastik dan daun '
@@ -77,6 +81,8 @@ final demoReports = <CityReport>[
   ),
   CityReport(
     id: 'report-2',
+    authorId: 'user-warga-3',
+    authorName: 'Siti Rahmawati',
     title: 'Sampah menumpuk di taman kota',
     description:
         'Tempat sampah di area taman sudah penuh dan sampah mulai berserakan '
@@ -93,6 +99,8 @@ final demoReports = <CityReport>[
   ),
   CityReport(
     id: 'report-3',
+    authorId: 'user-warga-4',
+    authorName: 'Hendra Kusuma',
     title: 'Genangan air setelah hujan',
     description:
         'Air menggenang di persimpangan dan menutup sebagian jalur pejalan '
@@ -110,6 +118,8 @@ final demoReports = <CityReport>[
   ),
   CityReport(
     id: 'report-4',
+    authorId: 'user-warga-5',
+    authorName: 'Nadia Putri',
     title: 'Lampu jalan tidak menyala',
     description:
         'Dua lampu jalan di dekat halte mati sejak beberapa hari lalu, '
@@ -142,6 +152,9 @@ final demoReports = <CityReport>[
   ),
   CityReport(
     id: 'report-5',
+    authorId: 'user-warga-6',
+    authorName: 'Warga Anonim',
+    isAnonymous: true,
     title: 'Trotoar rusak dan sulit dilewati',
     description:
         'Permukaan trotoar terangkat di beberapa bagian sehingga sulit '

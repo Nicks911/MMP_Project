@@ -82,12 +82,14 @@ class _KotaKuAppState extends State<KotaKuApp> {
       _citizenStore.syncSession(
         userId: user.id,
         userName: user.name,
+        userPhotoUrl: user.photoUrl,
         firebaseSession: _authStore.isFirebaseSession,
       );
     } else {
       _citizenStore.syncSession(
         userId: '',
         userName: 'Rina Pratama',
+        userPhotoUrl: null,
         firebaseSession: false,
       );
     }

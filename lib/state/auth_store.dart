@@ -196,7 +196,12 @@ class AuthStore extends ChangeNotifier {
         name: fbUser.displayName ?? 'Warga Kota',
         email: fbUser.email ?? '',
         role: UserRole.warga,
+        photoUrl: fbUser.photoURL,
       );
+      if ((profile.photoUrl == null || profile.photoUrl!.isEmpty) &&
+          (fbUser.photoURL?.isNotEmpty ?? false)) {
+        profile = profile.copyWith(photoUrl: fbUser.photoURL);
+      }
       if (profile.isSuspended) {
         await _firebaseAuth.signOut();
         return;
@@ -267,8 +272,12 @@ class AuthStore extends ChangeNotifier {
               : normalizedEmail.split('@').first,
           email: fbUser.email ?? normalizedEmail,
           role: UserRole.warga,
+          photoUrl: fbUser.photoURL,
         );
         await _repository.createUserProfile(profile).timeout(firebaseTimeout);
+      } else if ((profile.photoUrl == null || profile.photoUrl!.isEmpty) &&
+          (fbUser.photoURL?.isNotEmpty ?? false)) {
+        profile = profile.copyWith(photoUrl: fbUser.photoURL);
       }
 
       if (profile.isSuspended) {
@@ -428,8 +437,12 @@ class AuthStore extends ChangeNotifier {
           name: displayName,
           email: normalizedEmail,
           role: UserRole.warga,
+          photoUrl: fbUser.photoURL,
         );
         await _repository.createUserProfile(profile).timeout(firebaseTimeout);
+      } else if ((profile.photoUrl == null || profile.photoUrl!.isEmpty) &&
+          (fbUser.photoURL?.isNotEmpty ?? false)) {
+        profile = profile.copyWith(photoUrl: fbUser.photoURL);
       }
 
       if (profile.isSuspended) {

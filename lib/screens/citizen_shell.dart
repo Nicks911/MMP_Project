@@ -471,8 +471,19 @@ class _HomeTabState extends State<_HomeTab> {
                         itemCount: reports.length,
                         itemBuilder: (context, index) {
                           final report = reports[index];
+                          final distanceMeters = _userPosition == null
+                              ? null
+                              : const Distance().as(
+                                  LengthUnit.Meter,
+                                  LatLng(
+                                    _userPosition!.latitude,
+                                    _userPosition!.longitude,
+                                  ),
+                                  LatLng(report.latitude, report.longitude),
+                                );
                           return ReportCard(
                             report: report,
+                            distanceMeters: distanceMeters,
                             onTap: () => widget.onOpenReport(report),
                             onVote: report.isMine
                                 ? null
@@ -499,7 +510,9 @@ class _HomeTabState extends State<_HomeTab> {
           query.isEmpty ||
           report.title.toLowerCase().contains(query) ||
           report.description.toLowerCase().contains(query) ||
-          report.address.toLowerCase().contains(query);
+          report.address.toLowerCase().contains(query) ||
+          report.displayAuthorName.toLowerCase().contains(query) ||
+          report.authorHandle.toLowerCase().contains(query);
       return matchesCategory && matchesStatus && matchesQuery;
     }).toList();
 
