@@ -5,9 +5,11 @@ import '../models/app_user.dart';
 import '../models/city_report.dart';
 import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
+import '../widgets/edit_profile_dialog.dart';
 import '../widgets/empty_state_view.dart';
 import '../widgets/kotaku_bottom_nav_bar.dart';
 import '../widgets/report_card.dart';
+import '../widgets/report_status_style.dart';
 import 'officer_tasks_tab.dart';
 import 'operator_map_tab.dart';
 import 'report_detail_page.dart';
@@ -263,6 +265,7 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
         ),
         _RoleProfileTab(
           user: widget.user,
+          authStore: widget.authStore,
           scopeItems: const [
             'Memantau feed forum dan peta situasi',
             'Meninjau antrean moderasi untuk klasifikasi & eskalasi',
@@ -285,6 +288,7 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
         ),
         _RoleProfileTab(
           user: widget.user,
+          authStore: widget.authStore,
           scopeItems: const [
             'Menerima penugasan khusus dari Operator',
             'Menangani masalah di titik lokasi laporan',
@@ -317,6 +321,7 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
         _AdminAccountsTab(authStore: widget.authStore),
         _RoleProfileTab(
           user: widget.user,
+          authStore: widget.authStore,
           scopeItems: const [
             'Mengelola akun & mengubah peran (Warga, Operator, Petugas)',
             'Menonaktifkan (suspend) atau mengaktifkan kembali akun',
@@ -331,6 +336,7 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
       UserRole.warga => [
         _RoleProfileTab(
           user: widget.user,
+          authStore: widget.authStore,
           scopeItems: const ['Akses standar Warga'],
           themeMode: widget.themeMode,
           onThemeModeChanged: widget.onThemeModeChanged,
@@ -689,6 +695,7 @@ class _AdminAccountsTab extends StatelessWidget {
 class _RoleProfileTab extends StatelessWidget {
   const _RoleProfileTab({
     required this.user,
+    this.authStore,
     required this.scopeItems,
     required this.themeMode,
     required this.onThemeModeChanged,
@@ -696,6 +703,7 @@ class _RoleProfileTab extends StatelessWidget {
   });
 
   final AppUser user;
+  final AuthStore? authStore;
   final List<String> scopeItems;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
@@ -718,17 +726,11 @@ class _RoleProfileTab extends StatelessWidget {
             padding: const EdgeInsets.all(14),
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: accentBg,
-                  child: Text(
-                    user.initials,
-                    style: TextStyle(
-                      color: accent,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                AuthorAvatar(
+                  name: user.name,
+                  initials: user.initials,
+                  photoUrl: user.photoUrl,
+                  size: 56,
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -780,6 +782,19 @@ class _RoleProfileTab extends StatelessWidget {
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Edit profil',
+                  onPressed: () {
+                    if (authStore != null) {
+                      EditProfileDialog.show(
+                        context,
+                        user: user,
+                        authStore: authStore!,
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.edit_outlined),
                 ),
               ],
             ),

@@ -228,5 +228,23 @@ void main() {
       expect(suspendedStore.isAuthenticated, isFalse);
       suspendedStore.dispose();
     });
+
+    test('updateUserProfileAsync updates username and photoUrl for logged-in user', () async {
+      final store = AuthStore(hashIterations: 100);
+      store.login(email: 'warga@kotaku.id', password: 'Warga#2026');
+
+      expect(store.currentUser?.name, 'Rina Pratama');
+      expect(store.currentUser?.photoUrl, isNull);
+
+      final result = await store.updateUserProfileAsync(
+        name: 'Rina Pratama Updated',
+        photoUrl: 'https://example.com/avatar.jpg',
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(store.currentUser?.name, 'Rina Pratama Updated');
+      expect(store.currentUser?.photoUrl, 'https://example.com/avatar.jpg');
+      store.dispose();
+    });
   });
 }

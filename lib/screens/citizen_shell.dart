@@ -7,7 +7,9 @@ import '../app/design_tokens.dart';
 import '../config/env_config.dart';
 import '../models/app_user.dart';
 import '../models/city_report.dart';
+import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
+import '../widgets/edit_profile_dialog.dart';
 import '../widgets/empty_state_view.dart';
 import '../widgets/kotaku_bottom_nav_bar.dart';
 import '../widgets/offline_banner.dart';
@@ -33,12 +35,14 @@ class CitizenShell extends StatefulWidget {
     required this.store,
     required this.user,
     required this.onLogout,
+    this.authStore,
     this.themeMode = ThemeMode.system,
     this.onThemeModeChanged,
   });
 
   final CitizenStore store;
   final AppUser user;
+  final AuthStore? authStore;
   final VoidCallback onLogout;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
@@ -166,6 +170,7 @@ class _CitizenShellState extends State<CitizenShell> {
               _ProfileTab(
                 user: widget.user,
                 store: widget.store,
+                authStore: widget.authStore,
                 themeMode: widget.themeMode,
                 onThemeModeChanged: widget.onThemeModeChanged,
                 onLogout: widget.onLogout,
@@ -887,6 +892,7 @@ class _ProfileTab extends StatefulWidget {
   const _ProfileTab({
     required this.user,
     required this.store,
+    this.authStore,
     required this.themeMode,
     required this.onThemeModeChanged,
     required this.onLogout,
@@ -894,6 +900,7 @@ class _ProfileTab extends StatefulWidget {
 
   final AppUser user;
   final CitizenStore store;
+  final AuthStore? authStore;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
   final VoidCallback onLogout;
@@ -942,17 +949,11 @@ class _ProfileTabState extends State<_ProfileTab> {
             padding: const EdgeInsets.all(14),
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: c.primarySoft,
-                  child: Text(
-                    user.initials,
-                    style: TextStyle(
-                      color: c.primary,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                AuthorAvatar(
+                  name: user.name,
+                  initials: user.initials,
+                  photoUrl: user.photoUrl,
+                  size: 56,
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -1006,11 +1007,13 @@ class _ProfileTabState extends State<_ProfileTab> {
                 IconButton(
                   tooltip: 'Edit profil',
                   onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Edit profil disimulasikan.'),
-                      ),
-                    );
+                    if (widget.authStore != null) {
+                      EditProfileDialog.show(
+                        context,
+                        user: user,
+                        authStore: widget.authStore!,
+                      );
+                    }
                   },
                   icon: const Icon(Icons.edit_outlined),
                 ),

@@ -121,6 +121,7 @@ class _KotaKuAppState extends State<KotaKuApp> {
               key: ValueKey('citizen-shell-${user.id}'),
               store: _citizenStore,
               user: user,
+              authStore: _authStore,
               themeMode: _themeMode,
               onThemeModeChanged: _setThemeMode,
               onLogout: _authStore.logout,

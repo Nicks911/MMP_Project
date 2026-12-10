@@ -31,6 +31,20 @@ class FirestoreRepository {
         .set(user.toFirestore(includeCreatedAt: true));
   }
 
+  Future<void> updateUserProfile(AppUser user) async {
+    final cleanPhotoUrl = user.photoUrl?.trim();
+    final data = <String, dynamic>{
+      'name': user.name,
+      'updatedAt': Timestamp.now(),
+    };
+    if (cleanPhotoUrl != null && cleanPhotoUrl.isNotEmpty) {
+      data['photoUrl'] = cleanPhotoUrl;
+    } else {
+      data['photoUrl'] = FieldValue.delete();
+    }
+    await _users.doc(user.id).update(data);
+  }
+
   Stream<List<AppUser>> watchAllUsers() {
     return _users.snapshots().map((snapshot) {
       final users = snapshot.docs
@@ -132,13 +146,13 @@ class FirestoreRepository {
   Future<String> createReport(CityReport report) async {
     final docRef = report.id.isEmpty ? _reports.doc() : _reports.doc(report.id);
     final sanitizedPhoto = sanitizeReportPhoto(report.photoPath);
+    final authorNameClean = report.isAnonymous
+        ? 'Warga Anonim'
+        : (report.authorName.trim().isEmpty ? 'Warga Kota' : report.authorName);
     final toSave = CityReport(
       id: docRef.id,
       authorId: report.authorId,
-      authorName: _clampText(
-        report.isAnonymous ? 'Warga Anonim' : report.authorName,
-        80,
-      ),
+      authorName: _clampText(authorNameClean, 80),
       authorPhotoUrl: report.isAnonymous ? null : report.authorPhotoUrl,
       title: _clampText(report.title, 120),
       description: _clampText(report.description, 2000),

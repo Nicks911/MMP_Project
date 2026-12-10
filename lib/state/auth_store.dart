@@ -962,6 +962,93 @@ class AuthStore extends ChangeNotifier {
       'Jika alamat email tersebut terdaftar di KotaKu Lapor, tautan '
       'pengaturan ulang kata sandi telah dikirim ke kotak masuk Anda.';
 
+  Future<AuthResult> updateUserProfileAsync({
+    required String name,
+    String? photoUrl,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.length < 2) {
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Nama pengguna minimal 2 karakter.',
+      );
+    }
+    if (trimmedName.length > 60) {
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Nama pengguna maksimal 60 karakter.',
+      );
+    }
+
+    final user = _currentUser;
+    if (user == null) {
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Sesi pengguna tidak ditemukan.',
+      );
+    }
+
+    final cleanPhotoUrl = photoUrl?.trim();
+    final updatedUser = user.copyWith(
+      name: trimmedName,
+      photoUrl: cleanPhotoUrl != null && cleanPhotoUrl.isNotEmpty
+          ? cleanPhotoUrl
+          : null,
+    );
+
+    if (_isFirebaseSession && _firebaseAuth != null && _repository != null) {
+      try {
+        final fbUser = _firebaseAuth.currentUser;
+        if (fbUser != null) {
+          await fbUser.updateDisplayName(trimmedName).timeout(firebaseTimeout);
+          if (cleanPhotoUrl != null &&
+              (cleanPhotoUrl.startsWith('http://') ||
+                  cleanPhotoUrl.startsWith('https://'))) {
+            await fbUser.updatePhotoURL(cleanPhotoUrl).timeout(firebaseTimeout);
+          }
+        }
+        await _repository.updateUserProfile(updatedUser).timeout(firebaseTimeout);
+      } on FirebaseException catch (e) {
+        debugPrint('updateUserProfileAsync FirebaseException: ${e.code} ${e.message}');
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Gagal mengunggah profil ke Firestore (${e.code}).',
+        );
+      } on TimeoutException {
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Koneksi ke Firestore habis saat memperbarui profil.',
+        );
+      } catch (e) {
+        debugPrint('updateUserProfileAsync error: $e');
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Gagal memperbarui profil di server.',
+        );
+      }
+    }
+
+    _currentUser = updatedUser;
+    final recordKey = _accounts.keys.firstWhere(
+      (k) => _accounts[k]?.user.id == user.id,
+      orElse: () => '',
+    );
+    if (recordKey.isNotEmpty) {
+      final oldRecord = _accounts[recordKey]!;
+      _accounts[recordKey] = AuthAccountRecord(
+        user: updatedUser,
+        passwordHash: oldRecord.passwordHash,
+        salt: oldRecord.salt,
+      );
+    }
+    notifyListeners();
+
+    return AuthResult.success(
+      updatedUser,
+      message: 'Profil berhasil diperbarui.',
+    );
+  }
+
   void logout() {
     _usersSub?.cancel();
     _usersSub = null;
