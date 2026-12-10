@@ -83,6 +83,20 @@ abstract final class EnvConfig {
         dartDefine: const String.fromEnvironment('FIREBASE_STORAGE_BUCKET'),
       );
 
+  /// Optional OAuth Client ID (iOS / macOS / Web) for Google Sign-In.
+  static String get googleClientId => _read(
+        'GOOGLE_CLIENT_ID',
+        dartDefine: const String.fromEnvironment('GOOGLE_CLIENT_ID'),
+      );
+
+  /// Optional Web OAuth Server Client ID (`client_type: 3` in
+  /// `google-services.json`) used on Android if not auto-resolved from
+  /// `google-services.json`.
+  static String get googleServerClientId => _read(
+        'GOOGLE_SERVER_CLIENT_ID',
+        dartDefine: const String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID'),
+      );
+
   static bool get isGeminiConfigured => geminiApiKey.isNotEmpty;
 
   static bool get isCloudinaryConfigured =>

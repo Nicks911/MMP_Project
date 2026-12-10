@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mmp_project/app/kotaku_app.dart';
+import 'package:mmp_project/models/app_user.dart';
 import 'package:mmp_project/screens/citizen_shell.dart';
 import 'package:mmp_project/screens/login_page.dart';
 import 'package:mmp_project/screens/report_detail_page.dart';
@@ -291,6 +292,51 @@ void main() {
     );
     await tester.ensureVisible(registerSubmit);
     await tester.tap(registerSubmit);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CitizenShell), findsOneWidget);
+    authStore.dispose();
+  });
+
+  testWidgets('Google sign-in button logs in Warga and cancel leaves form clean', (
+    tester,
+  ) async {
+    var shouldSucceed = false;
+    final authStore = AuthStore(
+      hashIterations: 100,
+      googleSignInOverride: () async {
+        if (!shouldSucceed) {
+          return AuthResult.failure(
+            AuthStatus.cancelled,
+            'Masuk dengan Google dibatalkan.',
+          );
+        }
+        return AuthResult.success(
+          const AppUser(
+            id: 'google-warga-1',
+            name: 'Nadia Google',
+            email: 'nadia@gmail.com',
+            role: UserRole.warga,
+          ),
+        );
+      },
+    );
+
+    await tester.pumpWidget(KotaKuApp(authStore: authStore));
+    await tester.pumpAndSettle();
+
+    final googleBtn = find.byKey(const ValueKey('login-google-button'));
+    await tester.ensureVisible(googleBtn);
+    await tester.tap(googleBtn);
+    await tester.pumpAndSettle();
+
+    // Cancel keeps user on LoginPage with no error banner
+    expect(find.byType(LoginPage), findsOneWidget);
+    expect(find.byKey(const ValueKey('auth-error-banner')), findsNothing);
+
+    // Succeeding routes directly into CitizenShell
+    shouldSucceed = true;
+    await tester.tap(googleBtn);
     await tester.pumpAndSettle();
 
     expect(find.byType(CitizenShell), findsOneWidget);

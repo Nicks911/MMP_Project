@@ -7,6 +7,7 @@ import '../data/demo_accounts.dart';
 import '../models/app_user.dart';
 import '../security/password_hasher.dart';
 import '../services/firestore_repository.dart';
+import '../services/google_auth_service.dart';
 
 enum AuthStatus {
   success,
@@ -15,6 +16,7 @@ enum AuthStatus {
   lockedOut,
   validationError,
   emailAlreadyExists,
+  cancelled,
 }
 
 class AuthResult {
@@ -60,6 +62,8 @@ class AuthStore extends ChangeNotifier {
     bool useFirebase = false,
     FirebaseAuth? firebaseAuth,
     FirestoreRepository? repository,
+    GoogleAuthService? googleAuthService,
+    @visibleForTesting this._googleSignInOverride,
   }) : _clock = clock ?? DateTime.now,
        _hashIterations =
            hashIterations ??
@@ -67,6 +71,7 @@ class AuthStore extends ChangeNotifier {
        _useFirebase = useFirebase,
        _firebaseAuth = useFirebase ? (firebaseAuth ?? FirebaseAuth.instance) : null,
        _repository = useFirebase ? (repository ?? FirestoreRepository()) : null,
+       _googleAuthService = googleAuthService ?? GoogleAuthService(),
        _dummySalt = PasswordHasher.generateSalt() {
     if (_hashIterations <= 500) {
       _accounts.addAll(
@@ -90,6 +95,8 @@ class AuthStore extends ChangeNotifier {
   final bool _useFirebase;
   final FirebaseAuth? _firebaseAuth;
   final FirestoreRepository? _repository;
+  final GoogleAuthService _googleAuthService;
+  final Future<AuthResult> Function()? _googleSignInOverride;
   final Map<String, AuthAccountRecord> _accounts = {};
   final String _dummySalt;
   String? _dummyHash;
@@ -351,6 +358,175 @@ class AuthStore extends ChangeNotifier {
       debugPrint('AuthStore.loginAsync error: $error');
       return _recordFailedAttempt();
     }
+  }
+
+  /// Signs in (or self-registers as [UserRole.warga] on first login) using
+  /// Google OAuth + Firebase Authentication.
+  Future<AuthResult> signInWithGoogleAsync() async {
+    final lockoutSecs = remainingLockoutSeconds;
+    if (lockoutSecs > 0) {
+      return AuthResult.failure(
+        AuthStatus.lockedOut,
+        'Terlalu banyak percobaan gagal. Coba lagi dalam $lockoutSecs detik.',
+        remainingLockoutSeconds: lockoutSecs,
+      );
+    }
+
+    if (_googleSignInOverride != null) {
+      final result = await _googleSignInOverride();
+      if (result.isSuccess && result.user != null) {
+        final user = result.user!;
+        if (user.isSuspended) {
+          return AuthResult.failure(
+            AuthStatus.accountSuspended,
+            user.suspendedReason ??
+                'Akun Anda sedang dinonaktifkan (suspended) oleh Admin.',
+          );
+        }
+        _failedAttempts = 0;
+        _lockoutUntil = null;
+        _currentUser = user;
+        _isFirebaseSession = false;
+        notifyListeners();
+      }
+      return result;
+    }
+
+    if (!_useFirebase || _firebaseAuth == null || _repository == null) {
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Masuk dengan Google memerlukan konfigurasi Firebase yang aktif.',
+      );
+    }
+
+    try {
+      final credential = await _googleAuthService.signInWithFirebase(
+        _firebaseAuth,
+      );
+      final fbUser = credential.user;
+      if (fbUser == null) {
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Akun Google tidak dapat dimuat dari Firebase Authentication.',
+        );
+      }
+
+      var profile = await _repository
+          .fetchUserProfile(fbUser.uid)
+          .timeout(firebaseTimeout);
+
+      if (profile == null) {
+        final normalizedEmail = AuthValidator.normalizeEmail(
+          fbUser.email ?? '',
+        );
+        final displayName = _resolveGoogleDisplayName(
+          fbUser.displayName,
+          normalizedEmail,
+        );
+        profile = AppUser(
+          id: fbUser.uid,
+          name: displayName,
+          email: normalizedEmail,
+          role: UserRole.warga,
+        );
+        await _repository.createUserProfile(profile).timeout(firebaseTimeout);
+      }
+
+      if (profile.isSuspended) {
+        await _firebaseAuth.signOut();
+        await _googleAuthService.signOut();
+        _failedAttempts = 0;
+        _lockoutUntil = null;
+        notifyListeners();
+        return AuthResult.failure(
+          AuthStatus.accountSuspended,
+          profile.suspendedReason ??
+              'Akun Anda sedang dinonaktifkan (suspended) oleh Admin.',
+        );
+      }
+
+      _failedAttempts = 0;
+      _lockoutUntil = null;
+      _currentUser = profile;
+      _isFirebaseSession = true;
+      _bindAdminUsersStreamIfNeeded(profile);
+      notifyListeners();
+      return AuthResult.success(
+        profile,
+        message: 'Berhasil masuk dengan Google.',
+      );
+    } on GoogleAuthFailure catch (e) {
+      if (e.kind == GoogleAuthFailureKind.cancelled) {
+        return AuthResult.failure(AuthStatus.cancelled, e.message);
+      }
+      return AuthResult.failure(AuthStatus.validationError, e.message);
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'popup-closed-by-user' ||
+          e.code == 'cancelled-popup-request') {
+        return AuthResult.failure(
+          AuthStatus.cancelled,
+          'Masuk dengan Google dibatalkan.',
+        );
+      }
+      if (e.code == 'account-exists-with-different-credential') {
+        return AuthResult.failure(
+          AuthStatus.emailAlreadyExists,
+          'Email ini sudah terdaftar dengan metode masuk lain. '
+          'Silakan masuk menggunakan email dan kata sandi.',
+        );
+      }
+      if (e.code == 'operation-not-allowed' ||
+          e.code == 'configuration-not-found') {
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Provider Google Sign-In belum diaktifkan di Firebase Console '
+          '(Authentication → Sign-in method → Google).',
+        );
+      }
+      if (e.code == 'user-disabled') {
+        return AuthResult.failure(
+          AuthStatus.accountSuspended,
+          'Akun ini telah dinonaktifkan oleh administrator.',
+        );
+      }
+      if (e.code == 'network-request-failed') {
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Koneksi internet bermasalah. Gagal menghubungi server autentikasi.',
+        );
+      }
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        e.message ?? 'Gagal masuk dengan Google (${e.code}).',
+      );
+    } on TimeoutException {
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Waktu koneksi ke server habis. Periksa internet Anda dan coba lagi.',
+      );
+    } catch (error) {
+      debugPrint('AuthStore.signInWithGoogleAsync error: $error');
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Gagal masuk dengan Google: $error',
+      );
+    }
+  }
+
+  /// Ensures the profile display name always satisfies `firestore.rules`
+  /// (`2..60` characters).
+  String _resolveGoogleDisplayName(String? rawName, String email) {
+    var candidate = AuthValidator.sanitizeName(rawName ?? '');
+    if (candidate.length < 2) {
+      candidate = AuthValidator.sanitizeName(email.split('@').first);
+    }
+    if (candidate.length < 2) {
+      candidate = 'Warga Kota';
+    }
+    if (candidate.length > AuthValidator.maxNameLength) {
+      candidate = candidate.substring(0, AuthValidator.maxNameLength).trim();
+    }
+    return candidate;
   }
 
   Future<AuthResult> _loginLocalAsync({
@@ -778,6 +954,7 @@ class AuthStore extends ChangeNotifier {
     }
     if (wasFirebase && _firebaseAuth != null) {
       unawaited(_firebaseAuth.signOut());
+      unawaited(_googleAuthService.signOut());
     }
   }
 

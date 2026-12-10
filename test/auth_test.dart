@@ -164,5 +164,69 @@ void main() {
       expect(store.currentUser, isNull);
       store.dispose();
     });
+
+    test('signInWithGoogleAsync fails cleanly when Firebase is disabled', () async {
+      final store = AuthStore(hashIterations: 100);
+
+      final result = await store.signInWithGoogleAsync();
+      expect(result.isSuccess, isFalse);
+      expect(result.status, AuthStatus.validationError);
+      expect(store.isAuthenticated, isFalse);
+      expect(store.failedAttempts, 0);
+      store.dispose();
+    });
+
+    test('signInWithGoogleAsync signs in Warga, blocks suspended, and handles cancel', () async {
+      // 1. Success -> authenticated as Warga
+      final successStore = AuthStore(
+        hashIterations: 100,
+        googleSignInOverride: () async => AuthResult.success(
+          const AppUser(
+            id: 'google-uid-1',
+            name: 'Siti Google',
+            email: 'siti@gmail.com',
+            role: UserRole.warga,
+          ),
+        ),
+      );
+      final ok = await successStore.signInWithGoogleAsync();
+      expect(ok.isSuccess, isTrue);
+      expect(successStore.currentUser?.id, 'google-uid-1');
+      expect(successStore.currentUser?.role, UserRole.warga);
+      successStore.dispose();
+
+      // 2. Cancelled -> no error penalty or failedAttempts increment
+      final cancelStore = AuthStore(
+        hashIterations: 100,
+        googleSignInOverride: () async => AuthResult.failure(
+          AuthStatus.cancelled,
+          'Masuk dengan Google dibatalkan.',
+        ),
+      );
+      final cancelled = await cancelStore.signInWithGoogleAsync();
+      expect(cancelled.status, AuthStatus.cancelled);
+      expect(cancelStore.failedAttempts, 0);
+      expect(cancelStore.isAuthenticated, isFalse);
+      cancelStore.dispose();
+
+      // 3. Suspended account -> blocked
+      final suspendedStore = AuthStore(
+        hashIterations: 100,
+        googleSignInOverride: () async => AuthResult.success(
+          const AppUser(
+            id: 'google-uid-2',
+            name: 'Akun Diblokir',
+            email: 'blocked@gmail.com',
+            role: UserRole.warga,
+            isSuspended: true,
+            suspendedReason: 'Melanggar ketentuan.',
+          ),
+        ),
+      );
+      final blocked = await suspendedStore.signInWithGoogleAsync();
+      expect(blocked.status, AuthStatus.accountSuspended);
+      expect(suspendedStore.isAuthenticated, isFalse);
+      suspendedStore.dispose();
+    });
   });
 }

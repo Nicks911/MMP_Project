@@ -30,7 +30,10 @@ class _RegisterPageState extends State<RegisterPage> {
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _submitting = false;
+  bool _googleSubmitting = false;
   String? _errorMessage;
+
+  bool get _isBusy => _submitting || _googleSubmitting;
 
   @override
   void initState() {
@@ -52,7 +55,7 @@ class _RegisterPageState extends State<RegisterPage> {
   }
 
   Future<void> _submit() async {
-    if (_submitting) return;
+    if (_isBusy) return;
     setState(() => _errorMessage = null);
 
     if (!(_formKey.currentState?.validate() ?? false)) {
@@ -114,6 +117,51 @@ class _RegisterPageState extends State<RegisterPage> {
     }
   }
 
+  Future<void> _submitGoogle() async {
+    if (_isBusy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _errorMessage = null;
+      _googleSubmitting = true;
+    });
+
+    try {
+      final result = await widget.authStore.signInWithGoogleAsync();
+      if (!mounted) return;
+
+      if (result.isSuccess) {
+        _passwordController.clear();
+        _confirmPasswordController.clear();
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.of(context).pop();
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Berhasil masuk dengan Google.')),
+        );
+        return;
+      }
+
+      if (result.status == AuthStatus.cancelled) {
+        setState(() => _googleSubmitting = false);
+        return;
+      }
+
+      setState(() {
+        _googleSubmitting = false;
+        _errorMessage = result.message;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _googleSubmitting = false;
+        _errorMessage = 'Gagal mendaftar dengan Google: $error';
+      });
+    } finally {
+      if (mounted && _googleSubmitting) {
+        setState(() => _googleSubmitting = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
@@ -152,7 +200,7 @@ class _RegisterPageState extends State<RegisterPage> {
                               TextFormField(
                                 key: const ValueKey('register-name-input'),
                                 controller: _nameController,
-                                readOnly: _submitting,
+                                readOnly: _isBusy,
                                 maxLength: AuthValidator.maxNameLength,
                                 textCapitalization: TextCapitalization.words,
                                 textInputAction: TextInputAction.next,
@@ -169,7 +217,7 @@ class _RegisterPageState extends State<RegisterPage> {
                               TextFormField(
                                 key: const ValueKey('register-email-input'),
                                 controller: _emailController,
-                                readOnly: _submitting,
+                                readOnly: _isBusy,
                                 maxLength: AuthValidator.maxEmailLength,
                                 keyboardType: TextInputType.emailAddress,
                                 textInputAction: TextInputAction.next,
@@ -189,7 +237,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                 key: const ValueKey('register-password-input'),
                                 controller: _passwordController,
                                 focusNode: _passwordFocusNode,
-                                readOnly: _submitting,
+                                readOnly: _isBusy,
                                 maxLength: AuthValidator.maxPasswordLength,
                                 obscureText: _obscurePassword,
                                 autocorrect: false,
@@ -240,7 +288,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                 ),
                                 controller: _confirmPasswordController,
                                 focusNode: _confirmPasswordFocusNode,
-                                readOnly: _submitting,
+                                readOnly: _isBusy,
                                 maxLength: AuthValidator.maxPasswordLength,
                                 obscureText: _obscureConfirmPassword,
                                 autocorrect: false,
@@ -290,7 +338,7 @@ class _RegisterPageState extends State<RegisterPage> {
                               const SizedBox(height: 16),
                               FilledButton(
                                 key: const ValueKey('register-submit-button'),
-                                onPressed: _submitting ? null : _submit,
+                                onPressed: _isBusy ? null : _submit,
                                 child: _submitting
                                     ? SizedBox(
                                         width: 18,
@@ -308,17 +356,8 @@ class _RegisterPageState extends State<RegisterPage> {
                                   'register-google-button',
                                 ),
                                 label: 'Daftar dengan Google',
-                                onPressed: _submitting
-                                    ? null
-                                    : () => ScaffoldMessenger.of(context)
-                                        .showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'Daftar dengan Google belum '
-                                              'diaktifkan.',
-                                            ),
-                                          ),
-                                        ),
+                                isLoading: _googleSubmitting,
+                                onPressed: _isBusy ? null : _submitGoogle,
                               ),
                               const SizedBox(height: 8),
                               Wrap(
@@ -336,7 +375,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                     key: const ValueKey(
                                       'register-back-to-login',
                                     ),
-                                    onPressed: _submitting
+                                    onPressed: _isBusy
                                         ? null
                                         : () => Navigator.of(context).pop(),
                                     child: const Text('Masuk'),

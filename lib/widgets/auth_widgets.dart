@@ -251,19 +251,21 @@ class AuthSecurityFooter extends StatelessWidget {
   }
 }
 
-/// Visual-only "Masuk / Daftar dengan Google" divider and outlined button
-/// aligned with `design.md` (48 dp height, 10 dp radius, 1 px border).
+/// "Masuk / Daftar dengan Google" divider and outlined button aligned with
+/// `design.md` (48 dp height, 10 dp radius, 1 px border).
 class GoogleAuthSection extends StatelessWidget {
   const GoogleAuthSection({
     super.key,
     required this.label,
     required this.onPressed,
     this.buttonKey,
+    this.isLoading = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final Key? buttonKey;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
@@ -287,27 +289,36 @@ class GoogleAuthSection extends StatelessWidget {
         const SizedBox(height: 12),
         OutlinedButton(
           key: buttonKey,
-          onPressed: onPressed,
+          onPressed: isLoading ? null : onPressed,
           style: OutlinedButton.styleFrom(
             backgroundColor: c.surface,
             foregroundColor: c.textPrimary,
             side: BorderSide(color: c.border, width: 1),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const _GoogleMark(size: 18),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          child: isLoading
+              ? SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: c.primary,
+                  ),
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const _GoogleMark(size: 18),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
         ),
       ],
     );

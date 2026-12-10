@@ -33,9 +33,12 @@ class _LoginPageState extends State<LoginPage> {
 
   bool _obscurePassword = true;
   bool _submitting = false;
+  bool _googleSubmitting = false;
   String? _errorMessage;
   AuthStatus? _errorStatus;
   Timer? _lockoutTimer;
+
+  bool get _isBusy => _submitting || _googleSubmitting;
 
   @override
   void initState() {
@@ -104,7 +107,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _submit() async {
-    if (_submitting) return;
+    if (_isBusy) return;
     setState(() {
       _errorMessage = null;
       _errorStatus = null;
@@ -152,6 +155,52 @@ class _LoginPageState extends State<LoginPage> {
     } finally {
       if (mounted && _submitting) {
         setState(() => _submitting = false);
+      }
+    }
+  }
+
+  Future<void> _submitGoogle() async {
+    if (_isBusy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _errorMessage = null;
+      _errorStatus = null;
+      _googleSubmitting = true;
+    });
+
+    try {
+      final result = await widget.authStore.signInWithGoogleAsync();
+      if (!mounted) return;
+
+      if (result.isSuccess) {
+        _passwordController.clear();
+        setState(() => _googleSubmitting = false);
+        return;
+      }
+
+      if (result.status == AuthStatus.cancelled) {
+        setState(() => _googleSubmitting = false);
+        return;
+      }
+
+      setState(() {
+        _googleSubmitting = false;
+        _errorMessage = result.message;
+        _errorStatus = result.status;
+      });
+      if (result.status == AuthStatus.lockedOut) {
+        _startLockoutTicker();
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _googleSubmitting = false;
+        _errorMessage = 'Gagal masuk dengan Google: $error';
+        _errorStatus = AuthStatus.validationError;
+      });
+    } finally {
+      if (mounted && _googleSubmitting) {
+        setState(() => _googleSubmitting = false);
       }
     }
   }
@@ -313,7 +362,7 @@ class _LoginPageState extends State<LoginPage> {
                                 key: const ValueKey('login-password-input'),
                                 controller: _passwordController,
                                 focusNode: _passwordFocusNode,
-                                readOnly: _submitting,
+                                readOnly: _isBusy,
                                 maxLength: AuthValidator.maxPasswordLength,
                                 obscureText: _obscurePassword,
                                 autocorrect: false,
@@ -322,7 +371,7 @@ class _LoginPageState extends State<LoginPage> {
                                 textInputAction: TextInputAction.done,
                                 autofillHints: const [AutofillHints.password],
                                 onFieldSubmitted: (_) {
-                                  if (!isLockedOut && !_submitting) _submit();
+                                  if (!isLockedOut && !_isBusy) _submit();
                                 },
                                 decoration: InputDecoration(
                                   labelText: 'Kata Sandi',
@@ -383,7 +432,7 @@ class _LoginPageState extends State<LoginPage> {
                               FilledButton(
                                 key: const ValueKey('login-submit-button'),
                                 onPressed:
-                                    (isLockedOut || _submitting) ? null : _submit,
+                                    (isLockedOut || _isBusy) ? null : _submit,
                                 child: _submitting
                                     ? SizedBox(
                                         width: 18,
@@ -405,17 +454,9 @@ class _LoginPageState extends State<LoginPage> {
                                   'login-google-button',
                                 ),
                                 label: 'Masuk dengan Google',
-                                onPressed: isLockedOut
-                                    ? null
-                                    : () => ScaffoldMessenger.of(context)
-                                        .showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'Masuk dengan Google belum '
-                                              'diaktifkan.',
-                                            ),
-                                          ),
-                                        ),
+                                isLoading: _googleSubmitting,
+                                onPressed:
+                                    (isLockedOut || _isBusy) ? null : _submitGoogle,
                               ),
                               const SizedBox(height: 8),
                               Wrap(
