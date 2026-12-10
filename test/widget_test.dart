@@ -249,7 +249,7 @@ void main() {
     authStore.dispose();
   });
 
-  testWidgets('register password inputs stay editable after mismatched password', (
+  testWidgets('register password inputs stay editable after invalid rules or mismatched password', (
     tester,
   ) async {
     final authStore = AuthStore(hashIterations: 100);
@@ -269,13 +269,19 @@ void main() {
       find.byKey(const ValueKey('register-email-input')),
       'budi@kotaku.id',
     );
+
+    // 1. Toggle visibility and enter password violating rule (no digit),
+    //    matching the unobscured password + validation error scenario.
+    await tester.tap(find.byTooltip('Tampilkan kata sandi'));
+    await tester.pumpAndSettle();
+
     await tester.enterText(
       find.byKey(const ValueKey('register-password-input')),
-      'KotaKuPass123',
+      'IniPassword',
     );
     await tester.enterText(
       find.byKey(const ValueKey('register-confirm-password-input')),
-      'Mismatch123',
+      'IniPassword',
     );
 
     final registerSubmit = find.byKey(const ValueKey('register-submit-button'));
@@ -283,12 +289,44 @@ void main() {
     await tester.tap(registerSubmit);
     await tester.pumpAndSettle();
 
+    expect(
+      find.text('Gunakan kombinasi huruf besar, huruf kecil, dan angka.'),
+      findsOneWidget,
+    );
+
+    // Verify password field is not readOnly, unobscured, and remains editable
+    final passwordField = tester.widget<TextField>(
+      find.descendant(
+        of: find.byKey(const ValueKey('register-password-input')),
+        matching: find.byType(TextField),
+      ),
+    );
+    expect(passwordField.readOnly, isFalse);
+    expect(passwordField.obscureText, isFalse);
+
+    // 2. Fix password to satisfy rule; confirm password now mismatches
+    await tester.enterText(
+      find.byKey(const ValueKey('register-password-input')),
+      'IniPassword1',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Gunakan kombinasi huruf besar, huruf kecil, dan angka.'),
+      findsNothing,
+    );
+
+    await tester.ensureVisible(registerSubmit);
+    await tester.tap(registerSubmit);
+    await tester.pumpAndSettle();
     expect(find.text('Konfirmasi kata sandi tidak cocok.'), findsOneWidget);
 
-    // Correct confirm password and verify it can still be edited and submitted
+    // 3. Toggle confirm visibility, fix confirm password, and submit cleanly
+    await tester.tap(find.byTooltip('Tampilkan konfirmasi kata sandi'));
+    await tester.pumpAndSettle();
+
     await tester.enterText(
       find.byKey(const ValueKey('register-confirm-password-input')),
-      'KotaKuPass123',
+      'IniPassword1',
     );
     await tester.ensureVisible(registerSubmit);
     await tester.tap(registerSubmit);

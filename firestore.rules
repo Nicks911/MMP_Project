@@ -13,6 +13,7 @@ service cloud.firestore {
     //   - name: string (required, 2..60 chars)
     //   - email: string (required, immutable for non-admin, valid email <= 120 chars)
     //   - role: string (required, enum: warga|operator|petugas|admin, admin-only change)
+    //   - photoUrl: string (optional, <= 1000 chars, valid http(s) URL)
     //   - isSuspended: bool (required, admin-only change)
     //   - suspendedReason: string (optional, <= 300 chars)
     //   - points: int (required, >= 0, admin-only change)
@@ -26,6 +27,7 @@ service cloud.firestore {
     //   - id: string (required, immutable, == reportId)
     //   - authorId: string (required, immutable, == request.auth.uid on create)
     //   - authorName: string (required, immutable, 1..80 chars)
+    //   - authorPhotoUrl: string (optional, immutable, <= 1000 chars, valid http(s) URL)
     //   - title: string (required, 3..120 chars)
     //   - description: string (required, 5..2000 chars)
     //   - category: string (required, enum)
@@ -40,7 +42,7 @@ service cloud.firestore {
     //   - votes: int (required, >= 0, atomic +1/-1 paired with upvotes/{uid})
     //   - commentsCount: int (required, >= 0, atomic +1 paired with comments/{commentId})
     //   - lastCommentId: string (optional, paired with comments/{lastCommentId} on comment create)
-    //   - photoPath: string (optional, <= 1000 chars)
+    //   - photoPath: string (optional, <= 1000 chars path/URL or <= 250000 chars base64 image data URI)
     //   - createdAt: timestamp (required, immutable)
     //   - updatedAt: timestamp (required)
     //   - assignment: map (optional, created/verified by Operator, progressed by assigned Petugas)
@@ -138,6 +140,21 @@ service cloud.firestore {
         email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
     }
 
+    function isValidHttpUrl(val) {
+      return val is string &&
+        val.size() >= 8 &&
+        val.size() <= 1000 &&
+        (val.matches('^https://.*') || val.matches('^http://.*'));
+    }
+
+    function isValidReportPhoto(val) {
+      return val is string && (
+        (val.size() >= 1 && val.size() <= 1000) ||
+        (val.size() <= 250000 &&
+          val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+      );
+    }
+
     function isValidPhotoList(listData) {
       return listData is list &&
         listData.size() >= 1 &&
@@ -169,6 +186,7 @@ service cloud.firestore {
           'name',
           'email',
           'role',
+          'photoUrl',
           'isSuspended',
           'suspendedReason',
           'points',
@@ -191,6 +209,7 @@ service cloud.firestore {
         validString(data.name, 2, 60) &&
         isValidEmail(data.email) &&
         data.role in ['warga', 'operator', 'petugas', 'admin'] &&
+        (!('photoUrl' in data) || data.photoUrl == null || isValidHttpUrl(data.photoUrl)) &&
         data.isSuspended is bool &&
         (!('suspendedReason' in data) || data.suspendedReason == null || validString(data.suspendedReason, 0, 300)) &&
         data.points is int && data.points >= 0 && data.points <= 1000000 &&
@@ -274,6 +293,7 @@ service cloud.firestore {
           'id',
           'authorId',
           'authorName',
+          'authorPhotoUrl',
           'title',
           'description',
           'category',
@@ -316,6 +336,7 @@ service cloud.firestore {
         data.id == reportId &&
         validString(data.authorId, 1, 128) &&
         validString(data.authorName, 1, 80) &&
+        (!('authorPhotoUrl' in data) || data.authorPhotoUrl == null || isValidHttpUrl(data.authorPhotoUrl)) &&
         validString(data.title, 3, 120) &&
         validString(data.description, 5, 2000) &&
         isValidCategory(data.category) &&
@@ -330,7 +351,7 @@ service cloud.firestore {
         data.votes is int && data.votes >= 0 &&
         data.commentsCount is int && data.commentsCount >= 0 &&
         (!('lastCommentId' in data) || data.lastCommentId == null || validString(data.lastCommentId, 1, 128)) &&
-        (!('photoPath' in data) || data.photoPath == null || validString(data.photoPath, 1, 1000)) &&
+        (!('photoPath' in data) || data.photoPath == null || isValidReportPhoto(data.photoPath)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         (!('assignment' in data) || data.assignment == null || isValidAssignmentMap(data.assignment));
@@ -410,6 +431,7 @@ service cloud.firestore {
           'id',
           'authorId',
           'authorName',
+          'authorPhotoUrl',
           'title',
           'description',
           'category',
@@ -438,6 +460,7 @@ service cloud.firestore {
           'id',
           'authorId',
           'authorName',
+          'authorPhotoUrl',
           'createdAt',
           'votes',
           'commentsCount'

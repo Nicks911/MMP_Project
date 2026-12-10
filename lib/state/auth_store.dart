@@ -191,14 +191,21 @@ class AuthStore extends ChangeNotifier {
       var profile = await _repository
           .fetchUserProfile(fbUser.uid)
           .timeout(firebaseTimeout);
-      profile ??= AppUser(
-        id: fbUser.uid,
-        name: fbUser.displayName ?? 'Warga Kota',
-        email: fbUser.email ?? '',
-        role: UserRole.warga,
-        photoUrl: fbUser.photoURL,
-      );
-      if ((profile.photoUrl == null || profile.photoUrl!.isEmpty) &&
+      if (profile == null) {
+        final normalizedEmail = AuthValidator.normalizeEmail(
+          fbUser.email ?? '',
+        );
+        profile = AppUser(
+          id: fbUser.uid,
+          name: _resolveGoogleDisplayName(fbUser.displayName, normalizedEmail),
+          email: normalizedEmail,
+          role: UserRole.warga,
+          photoUrl: fbUser.photoURL,
+        );
+        if (AuthValidator.validateEmail(normalizedEmail) == null) {
+          await _repository.createUserProfile(profile).timeout(firebaseTimeout);
+        }
+      } else if ((profile.photoUrl == null || profile.photoUrl!.isEmpty) &&
           (fbUser.photoURL?.isNotEmpty ?? false)) {
         profile = profile.copyWith(photoUrl: fbUser.photoURL);
       }

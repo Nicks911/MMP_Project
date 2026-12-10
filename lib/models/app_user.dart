@@ -126,11 +126,16 @@ class AppUser {
     DateTime? timestamp,
   }) {
     final ts = Timestamp.fromDate(timestamp ?? DateTime.now());
+    final cleanPhotoUrl = photoUrl?.trim();
     return {
       'id': id,
       'name': name,
       'email': email,
       'role': role.name,
+      if (cleanPhotoUrl != null &&
+          (cleanPhotoUrl.startsWith('https://') ||
+              cleanPhotoUrl.startsWith('http://')))
+        'photoUrl': cleanPhotoUrl,
       'isSuspended': isSuspended,
       'suspendedReason': suspendedReason,
       'points': points,

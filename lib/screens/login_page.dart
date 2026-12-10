@@ -30,10 +30,15 @@ class _LoginPageState extends State<LoginPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _passwordFocusNode = FocusNode();
+  final _togglePasswordFocusNode = FocusNode(
+    skipTraversal: true,
+    canRequestFocus: false,
+  );
 
   bool _obscurePassword = true;
   bool _submitting = false;
   bool _googleSubmitting = false;
+  bool _hasAttemptedSubmit = false;
   String? _errorMessage;
   AuthStatus? _errorStatus;
   Timer? _lockoutTimer;
@@ -56,7 +61,31 @@ class _LoginPageState extends State<LoginPage> {
     _emailController.dispose();
     _passwordController.dispose();
     _passwordFocusNode.dispose();
+    _togglePasswordFocusNode.dispose();
     super.dispose();
+  }
+
+  void _setControllerText(TextEditingController controller, String text) {
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+      composing: TextRange.empty,
+    );
+  }
+
+  /// Workaround for Flutter 3.47 Web bug (#192102) where toggling `obscureText`
+  /// while focused drops the DOM input connection on subsequent blur/refocus.
+  void _toggleObscurePassword() {
+    final hadFocus = _passwordFocusNode.hasFocus;
+    if (hadFocus) {
+      _passwordFocusNode.unfocus();
+    }
+    setState(() => _obscurePassword = !_obscurePassword);
+    if (hadFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _passwordFocusNode.requestFocus();
+      });
+    }
   }
 
   void _handleAuthStoreChange() {
@@ -89,11 +118,12 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _openRegisterPage() {
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _errorMessage = null;
       _errorStatus = null;
-      _passwordController.clear();
+      _hasAttemptedSubmit = false;
+      _setControllerText(_passwordController, '');
       _obscurePassword = true;
     });
     Navigator.of(context).push(
@@ -108,21 +138,22 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _submit() async {
     if (_isBusy) return;
-    setState(() {
-      _errorMessage = null;
-      _errorStatus = null;
-    });
+    // Unfocus before validation so Flutter Web (#95553) never leaves a dead
+    // DOM input connection attached when validation fails.
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    if (!_hasAttemptedSubmit || _errorMessage != null || _errorStatus != null) {
+      setState(() {
+        _hasAttemptedSubmit = true;
+        _errorMessage = null;
+        _errorStatus = null;
+      });
+    }
 
     if (!(_formKey.currentState?.validate() ?? false)) {
-      if (AuthValidator.validateEmail(_emailController.text) == null &&
-          AuthValidator.validateLoginPassword(_passwordController.text) !=
-              null) {
-        _passwordFocusNode.requestFocus();
-      }
       return;
     }
 
-    FocusScope.of(context).unfocus();
     setState(() => _submitting = true);
     try {
       final result = await widget.authStore.loginAsync(
@@ -132,7 +163,7 @@ class _LoginPageState extends State<LoginPage> {
 
       if (!mounted) return;
       if (result.isSuccess) {
-        _passwordController.clear();
+        _setControllerText(_passwordController, '');
         setState(() => _submitting = false);
         return;
       }
@@ -161,7 +192,7 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _submitGoogle() async {
     if (_isBusy) return;
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _errorMessage = null;
       _errorStatus = null;
@@ -173,7 +204,7 @@ class _LoginPageState extends State<LoginPage> {
       if (!mounted) return;
 
       if (result.isSuccess) {
-        _passwordController.clear();
+        _setControllerText(_passwordController, '');
         setState(() => _googleSubmitting = false);
         return;
       }
@@ -209,11 +240,12 @@ class _LoginPageState extends State<LoginPage> {
     DemoCredentialPreview credential, {
     bool autoSubmit = false,
   }) {
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _errorMessage = null;
       _errorStatus = null;
-      _emailController.text = credential.email;
-      _passwordController.text = credential.password;
+      _setControllerText(_emailController, credential.email);
+      _setControllerText(_passwordController, credential.password);
       _obscurePassword = true;
     });
 
@@ -262,7 +294,6 @@ class _LoginPageState extends State<LoginPage> {
               TextFormField(
                 controller: resetEmailController,
                 keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
                 decoration: const InputDecoration(
                   labelText: 'Email',
                   hintText: 'nama@kotaku.id',
@@ -334,9 +365,13 @@ class _LoginPageState extends State<LoginPage> {
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
-                      child: AutofillGroup(
+                      child: AbsorbPointer(
+                        absorbing: _isBusy,
                         child: Form(
                           key: _formKey,
+                          autovalidateMode: _hasAttemptedSubmit
+                              ? AutovalidateMode.onUserInteraction
+                              : AutovalidateMode.disabled,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -348,7 +383,6 @@ class _LoginPageState extends State<LoginPage> {
                                 textInputAction: TextInputAction.next,
                                 autocorrect: false,
                                 enableSuggestions: false,
-                                autofillHints: const [AutofillHints.email],
                                 decoration: const InputDecoration(
                                   labelText: 'Email',
                                   hintText: 'nama@kotaku.id',
@@ -362,14 +396,12 @@ class _LoginPageState extends State<LoginPage> {
                                 key: const ValueKey('login-password-input'),
                                 controller: _passwordController,
                                 focusNode: _passwordFocusNode,
-                                readOnly: _isBusy,
                                 maxLength: AuthValidator.maxPasswordLength,
+                                keyboardType: TextInputType.visiblePassword,
                                 obscureText: _obscurePassword,
                                 autocorrect: false,
                                 enableSuggestions: false,
-                                enableIMEPersonalizedLearning: false,
                                 textInputAction: TextInputAction.done,
-                                autofillHints: const [AutofillHints.password],
                                 onFieldSubmitted: (_) {
                                   if (!isLockedOut && !_isBusy) _submit();
                                 },
@@ -381,13 +413,11 @@ class _LoginPageState extends State<LoginPage> {
                                     Icons.lock_outline_rounded,
                                   ),
                                   suffixIcon: IconButton(
+                                    focusNode: _togglePasswordFocusNode,
                                     tooltip: _obscurePassword
                                         ? 'Tampilkan kata sandi'
                                         : 'Sembunyikan kata sandi',
-                                    onPressed: () => setState(
-                                      () =>
-                                          _obscurePassword = !_obscurePassword,
-                                    ),
+                                    onPressed: _toggleObscurePassword,
                                     icon: Icon(
                                       _obscurePassword
                                           ? Icons.visibility_outlined
@@ -455,8 +485,9 @@ class _LoginPageState extends State<LoginPage> {
                                 ),
                                 label: 'Masuk dengan Google',
                                 isLoading: _googleSubmitting,
-                                onPressed:
-                                    (isLockedOut || _isBusy) ? null : _submitGoogle,
+                                onPressed: (isLockedOut || _isBusy)
+                                    ? null
+                                    : _submitGoogle,
                               ),
                               const SizedBox(height: 8),
                               Wrap(

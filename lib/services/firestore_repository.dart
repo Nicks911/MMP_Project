@@ -107,18 +107,45 @@ class FirestoreRepository {
         );
   }
 
+  String newReportId() => _reports.doc().id;
+
+  static final RegExp _dataImageUriPattern = RegExp(
+    r'^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$',
+  );
+
+  static String? sanitizeReportPhoto(String? rawPhoto) {
+    final trimmed = rawPhoto?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    if (trimmed.length <= 1000) return trimmed;
+    if (trimmed.length <= 250000 && _dataImageUriPattern.hasMatch(trimmed)) {
+      return trimmed;
+    }
+    return null;
+  }
+
+  static String _clampText(String value, int maxLen) {
+    final trimmed = value.trim();
+    if (trimmed.length <= maxLen) return trimmed;
+    return trimmed.substring(0, maxLen);
+  }
+
   Future<String> createReport(CityReport report) async {
     final docRef = report.id.isEmpty ? _reports.doc() : _reports.doc(report.id);
+    final sanitizedPhoto = sanitizeReportPhoto(report.photoPath);
     final toSave = CityReport(
       id: docRef.id,
       authorId: report.authorId,
-      authorName: report.authorName,
-      title: report.title,
-      description: report.description,
+      authorName: _clampText(
+        report.isAnonymous ? 'Warga Anonim' : report.authorName,
+        80,
+      ),
+      authorPhotoUrl: report.isAnonymous ? null : report.authorPhotoUrl,
+      title: _clampText(report.title, 120),
+      description: _clampText(report.description, 2000),
       category: report.category,
-      address: report.address,
-      latitude: report.latitude,
-      longitude: report.longitude,
+      address: _clampText(report.address, 300),
+      latitude: report.latitude.clamp(-90.0, 90.0),
+      longitude: report.longitude.clamp(-180.0, 180.0),
       createdAt: report.createdAt,
       updatedAt: report.updatedAt ?? report.createdAt,
       votes: 0,
@@ -129,8 +156,8 @@ class FirestoreRepository {
       isAnonymous: report.isAnonymous,
       isPinned: false,
       isDeleted: false,
-      photoPath: report.photoPath,
-      severity: report.severity,
+      photoPath: sanitizedPhoto,
+      severity: report.severity.clamp(1, 5),
     );
     await docRef.set(toSave.toFirestore());
     return docRef.id;

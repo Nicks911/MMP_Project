@@ -6,8 +6,7 @@ import '../state/auth_store.dart';
 import '../widgets/auth_widgets.dart';
 
 /// Citizen self-registration (Spec 5.1): name, email, password (min. 8 chars).
-/// New accounts always get the Warga role. Accounts are kept in memory by
-/// [AuthStore] until Firebase Auth is connected.
+/// New accounts always get the Warga role.
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key, required this.authStore, this.initialEmail});
 
@@ -26,11 +25,20 @@ class _RegisterPageState extends State<RegisterPage> {
   final _confirmPasswordController = TextEditingController();
   final _passwordFocusNode = FocusNode();
   final _confirmPasswordFocusNode = FocusNode();
+  final _togglePasswordFocusNode = FocusNode(
+    skipTraversal: true,
+    canRequestFocus: false,
+  );
+  final _toggleConfirmPasswordFocusNode = FocusNode(
+    skipTraversal: true,
+    canRequestFocus: false,
+  );
 
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _submitting = false;
   bool _googleSubmitting = false;
+  bool _hasAttemptedSubmit = false;
   String? _errorMessage;
 
   bool get _isBusy => _submitting || _googleSubmitting;
@@ -51,33 +59,64 @@ class _RegisterPageState extends State<RegisterPage> {
     _confirmPasswordController.dispose();
     _passwordFocusNode.dispose();
     _confirmPasswordFocusNode.dispose();
+    _togglePasswordFocusNode.dispose();
+    _toggleConfirmPasswordFocusNode.dispose();
     super.dispose();
+  }
+
+  void _clearController(TextEditingController controller) {
+    controller.value = const TextEditingValue(
+      text: '',
+      selection: TextSelection.collapsed(offset: 0),
+      composing: TextRange.empty,
+    );
+  }
+
+  /// Workaround for Flutter 3.47 Web bug (#192102) where toggling `obscureText`
+  /// while focused drops the DOM input connection on subsequent blur/refocus.
+  void _toggleObscurePassword() {
+    final hadFocus = _passwordFocusNode.hasFocus;
+    if (hadFocus) {
+      _passwordFocusNode.unfocus();
+    }
+    setState(() => _obscurePassword = !_obscurePassword);
+    if (hadFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _passwordFocusNode.requestFocus();
+      });
+    }
+  }
+
+  void _toggleObscureConfirmPassword() {
+    final hadFocus = _confirmPasswordFocusNode.hasFocus;
+    if (hadFocus) {
+      _confirmPasswordFocusNode.unfocus();
+    }
+    setState(() => _obscureConfirmPassword = !_obscureConfirmPassword);
+    if (hadFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _confirmPasswordFocusNode.requestFocus();
+      });
+    }
   }
 
   Future<void> _submit() async {
     if (_isBusy) return;
-    setState(() => _errorMessage = null);
+    // Unfocus before validation so Flutter Web (#95553) never leaves a dead
+    // DOM input connection attached when validation fails.
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    if (!_hasAttemptedSubmit || _errorMessage != null) {
+      setState(() {
+        _hasAttemptedSubmit = true;
+        _errorMessage = null;
+      });
+    }
 
     if (!(_formKey.currentState?.validate() ?? false)) {
-      final nameValid = AuthValidator.validateName(_nameController.text) == null;
-      final emailValid =
-          AuthValidator.validateEmail(_emailController.text) == null;
-      if (nameValid && emailValid) {
-        final pwError = AuthValidator.validateRegistrationPassword(
-          _passwordController.text,
-          name: _nameController.text,
-          email: _emailController.text,
-        );
-        if (pwError != null) {
-          _passwordFocusNode.requestFocus();
-        } else if (_confirmPasswordController.text != _passwordController.text) {
-          _confirmPasswordFocusNode.requestFocus();
-        }
-      }
       return;
     }
 
-    FocusScope.of(context).unfocus();
     setState(() => _submitting = true);
     try {
       final result = await widget.authStore.registerCitizenAsync(
@@ -88,8 +127,8 @@ class _RegisterPageState extends State<RegisterPage> {
 
       if (!mounted) return;
       if (result.isSuccess) {
-        _passwordController.clear();
-        _confirmPasswordController.clear();
+        _clearController(_passwordController);
+        _clearController(_confirmPasswordController);
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
         messenger.showSnackBar(
@@ -119,7 +158,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
   Future<void> _submitGoogle() async {
     if (_isBusy) return;
-    FocusScope.of(context).unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _errorMessage = null;
       _googleSubmitting = true;
@@ -130,8 +169,8 @@ class _RegisterPageState extends State<RegisterPage> {
       if (!mounted) return;
 
       if (result.isSuccess) {
-        _passwordController.clear();
-        _confirmPasswordController.clear();
+        _clearController(_passwordController);
+        _clearController(_confirmPasswordController);
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
         messenger.showSnackBar(
@@ -183,15 +222,20 @@ class _RegisterPageState extends State<RegisterPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const AuthBrandHeader(
-                    subtitle: 'Buat akun Warga untuk mengirim dan memantau laporan.',
+                    subtitle:
+                        'Buat akun Warga untuk mengirim dan memantau laporan.',
                   ),
                   const SizedBox(height: KotaKuLayout.sectionGap),
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
-                      child: AutofillGroup(
+                      child: AbsorbPointer(
+                        absorbing: _isBusy,
                         child: Form(
                           key: _formKey,
+                          autovalidateMode: _hasAttemptedSubmit
+                              ? AutovalidateMode.onUserInteraction
+                              : AutovalidateMode.disabled,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -200,11 +244,9 @@ class _RegisterPageState extends State<RegisterPage> {
                               TextFormField(
                                 key: const ValueKey('register-name-input'),
                                 controller: _nameController,
-                                readOnly: _isBusy,
                                 maxLength: AuthValidator.maxNameLength,
                                 textCapitalization: TextCapitalization.words,
                                 textInputAction: TextInputAction.next,
-                                autofillHints: const [AutofillHints.name],
                                 decoration: const InputDecoration(
                                   labelText: 'Nama Lengkap',
                                   hintText: 'Contoh: Rina Pratama',
@@ -217,13 +259,11 @@ class _RegisterPageState extends State<RegisterPage> {
                               TextFormField(
                                 key: const ValueKey('register-email-input'),
                                 controller: _emailController,
-                                readOnly: _isBusy,
                                 maxLength: AuthValidator.maxEmailLength,
                                 keyboardType: TextInputType.emailAddress,
                                 textInputAction: TextInputAction.next,
                                 autocorrect: false,
                                 enableSuggestions: false,
-                                autofillHints: const [AutofillHints.email],
                                 decoration: const InputDecoration(
                                   labelText: 'Email',
                                   hintText: 'nama@email.com',
@@ -237,17 +277,12 @@ class _RegisterPageState extends State<RegisterPage> {
                                 key: const ValueKey('register-password-input'),
                                 controller: _passwordController,
                                 focusNode: _passwordFocusNode,
-                                readOnly: _isBusy,
                                 maxLength: AuthValidator.maxPasswordLength,
+                                keyboardType: TextInputType.visiblePassword,
                                 obscureText: _obscurePassword,
                                 autocorrect: false,
                                 enableSuggestions: false,
-                                enableIMEPersonalizedLearning: false,
                                 textInputAction: TextInputAction.next,
-                                autofillHints: const [
-                                  AutofillHints.newPassword,
-                                ],
-                                onChanged: (_) => setState(() {}),
                                 decoration: InputDecoration(
                                   labelText: 'Kata Sandi',
                                   hintText: 'Minimal 8 karakter',
@@ -256,13 +291,11 @@ class _RegisterPageState extends State<RegisterPage> {
                                     Icons.lock_outline_rounded,
                                   ),
                                   suffixIcon: IconButton(
+                                    focusNode: _togglePasswordFocusNode,
                                     tooltip: _obscurePassword
                                         ? 'Tampilkan kata sandi'
                                         : 'Sembunyikan kata sandi',
-                                    onPressed: () => setState(
-                                      () =>
-                                          _obscurePassword = !_obscurePassword,
-                                    ),
+                                    onPressed: _toggleObscurePassword,
                                     icon: Icon(
                                       _obscurePassword
                                           ? Icons.visibility_outlined
@@ -278,8 +311,13 @@ class _RegisterPageState extends State<RegisterPage> {
                                     ),
                               ),
                               const SizedBox(height: 10),
-                              PasswordStrengthMeter(
-                                password: _passwordController.text,
+                              ValueListenableBuilder<TextEditingValue>(
+                                valueListenable: _passwordController,
+                                builder: (context, value, _) {
+                                  return PasswordStrengthMeter(
+                                    password: value.text,
+                                  );
+                                },
                               ),
                               const SizedBox(height: 12),
                               TextFormField(
@@ -288,12 +326,11 @@ class _RegisterPageState extends State<RegisterPage> {
                                 ),
                                 controller: _confirmPasswordController,
                                 focusNode: _confirmPasswordFocusNode,
-                                readOnly: _isBusy,
                                 maxLength: AuthValidator.maxPasswordLength,
+                                keyboardType: TextInputType.visiblePassword,
                                 obscureText: _obscureConfirmPassword,
                                 autocorrect: false,
                                 enableSuggestions: false,
-                                enableIMEPersonalizedLearning: false,
                                 textInputAction: TextInputAction.done,
                                 onFieldSubmitted: (_) => _submit(),
                                 decoration: InputDecoration(
@@ -304,13 +341,11 @@ class _RegisterPageState extends State<RegisterPage> {
                                     Icons.verified_user_outlined,
                                   ),
                                   suffixIcon: IconButton(
+                                    focusNode: _toggleConfirmPasswordFocusNode,
                                     tooltip: _obscureConfirmPassword
                                         ? 'Tampilkan konfirmasi kata sandi'
                                         : 'Sembunyikan konfirmasi kata sandi',
-                                    onPressed: () => setState(
-                                      () => _obscureConfirmPassword =
-                                          !_obscureConfirmPassword,
-                                    ),
+                                    onPressed: _toggleObscureConfirmPassword,
                                     icon: Icon(
                                       _obscureConfirmPassword
                                           ? Icons.visibility_outlined

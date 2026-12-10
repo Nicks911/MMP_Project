@@ -1,11 +1,29 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../data/demo_reports.dart';
 import '../models/city_report.dart';
 import '../services/firestore_repository.dart';
+
+/// Outcome returned when submitting a report to Cloud Firestore or local state.
+class ReportSubmitResult {
+  const ReportSubmitResult({
+    required this.success,
+    this.syncedToFirestore = false,
+    this.savedOffline = false,
+    this.report,
+    this.errorMessage,
+  });
+
+  final bool success;
+  final bool syncedToFirestore;
+  final bool savedOffline;
+  final CityReport? report;
+  final String? errorMessage;
+}
 
 /// Draft report structure saved locally when creating a report.
 class ReportDraft {
@@ -135,6 +153,7 @@ class CitizenStore extends ChangeNotifier {
   String _activeUserId;
   String? _activeUserPhotoUrl;
   bool _firebaseSession = false;
+  bool _disposed = false;
   StreamSubscription<List<CityReport>>? _reportsSub;
 
   ReportDraft? _currentDraft;
@@ -167,22 +186,35 @@ class CitizenStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void syncOfflineReports() {
-    if (_pendingSyncReports.isEmpty) return;
+  Future<int> syncOfflineReports() async {
+    if (_pendingSyncReports.isEmpty) return 0;
     final pending = List.of(_pendingSyncReports);
-    _pendingSyncReports.clear();
-    notifyListeners();
 
-    if (_firebaseSession && _repository != null) {
-      for (final report in pending) {
-        unawaited(
-          _repository.createReport(report).catchError((Object e) {
-            debugPrint('syncOfflineReports error: $e');
-            return report.id;
-          }),
-        );
+    if (!_firebaseSession || _repository == null) {
+      _pendingSyncReports.clear();
+      notifyListeners();
+      return pending.length;
+    }
+
+    var syncedCount = 0;
+    final failed = <CityReport>[];
+    for (final report in pending) {
+      try {
+        await _repository
+            .createReport(report)
+            .timeout(const Duration(seconds: 15));
+        syncedCount++;
+      } catch (e) {
+        debugPrint('syncOfflineReports error: $e');
+        failed.add(report);
       }
     }
+
+    _pendingSyncReports
+      ..clear()
+      ..addAll(failed);
+    notifyListeners();
+    return syncedCount;
   }
 
   void saveDraft(ReportDraft draft, {bool notify = true}) {
@@ -245,8 +277,10 @@ class CitizenStore extends ChangeNotifier {
                 reportIds: uncheckedIds,
                 userId: userId,
               );
+              if (_disposed) return;
               _upvotedReportIds.addAll(newlyUpvoted);
             }
+            if (_disposed) return;
 
             _reports
               ..clear()
@@ -470,7 +504,7 @@ class CitizenStore extends ChangeNotifier {
     return true;
   }
 
-  void addReport({
+  Future<ReportSubmitResult> submitReportAsync({
     required String title,
     required String description,
     required String category,
@@ -480,17 +514,23 @@ class CitizenStore extends ChangeNotifier {
     required String photoPath,
     required bool isAnonymous,
     required int severity,
-  }) {
+  }) async {
     final now = DateTime.now();
+    final repo = _repository;
+    final useLiveFirestore = _firebaseSession && repo != null;
+    final docId = useLiveFirestore
+        ? repo.newReportId()
+        : now.microsecondsSinceEpoch.toString();
+
     final newReport = CityReport(
-      id: now.microsecondsSinceEpoch.toString(),
+      id: docId,
       authorId: _activeUserId,
       authorName: isAnonymous ? 'Warga Anonim' : _activeUserName,
       authorPhotoUrl: isAnonymous ? null : _activeUserPhotoUrl,
-      title: title,
-      description: description,
+      title: title.trim(),
+      description: description.trim(),
       category: category,
-      address: address,
+      address: address.trim(),
       latitude: latitude,
       longitude: longitude,
       createdAt: now,
@@ -502,24 +542,125 @@ class CitizenStore extends ChangeNotifier {
       isMine: true,
       isAnonymous: isAnonymous,
       photoPath: photoPath,
-      severity: severity,
+      severity: severity.clamp(1, 5),
     );
 
     if (_isOffline) {
       _pendingSyncReports.add(newReport);
+      _reports.insert(0, newReport);
+      _currentDraft = null;
+      notifyListeners();
+      return ReportSubmitResult(
+        success: true,
+        savedOffline: true,
+        report: newReport,
+      );
     }
+
+    if (useLiveFirestore) {
+      if (_activeUserId.isEmpty) {
+        return const ReportSubmitResult(
+          success: false,
+          errorMessage:
+              'Sesi pengguna tidak ditemukan. Silakan masuk ulang sebelum mengirim laporan.',
+        );
+      }
+      try {
+        await repo.createReport(newReport).timeout(const Duration(seconds: 15));
+        if (!_reports.any((r) => r.id == newReport.id)) {
+          _reports.insert(0, newReport);
+        }
+        _notifications.insert(
+          0,
+          AppNotification(
+            id: 'notif-${newReport.id}',
+            title: 'Laporan Terkirim',
+            body:
+                'Laporan "${newReport.title}" berhasil diunggah ke Firestore.',
+            timestamp: now,
+            iconType: 'status',
+            reportId: newReport.id,
+          ),
+        );
+        _currentDraft = null;
+        notifyListeners();
+        return ReportSubmitResult(
+          success: true,
+          syncedToFirestore: true,
+          report: newReport,
+        );
+      } on FirebaseException catch (e) {
+        debugPrint('submitReportAsync FirebaseException: ${e.code} ${e.message}');
+        return ReportSubmitResult(
+          success: false,
+          errorMessage: _mapFirestoreSubmitError(e),
+        );
+      } on TimeoutException {
+        return const ReportSubmitResult(
+          success: false,
+          errorMessage:
+              'Waktu koneksi ke Firestore habis. Periksa koneksi internet lalu coba lagi.',
+        );
+      } catch (e) {
+        debugPrint('submitReportAsync error: $e');
+        return const ReportSubmitResult(
+          success: false,
+          errorMessage:
+              'Gagal mengunggah laporan ke Firestore. Silakan coba lagi.',
+        );
+      }
+    }
+
     _reports.insert(0, newReport);
     _currentDraft = null;
     notifyListeners();
+    return ReportSubmitResult(
+      success: true,
+      syncedToFirestore: false,
+      report: newReport,
+    );
+  }
 
-    if (!_isOffline && _firebaseSession && _repository != null) {
-      unawaited(
-        _repository.createReport(newReport).catchError((Object e) {
-          debugPrint('addReport sync error: $e');
-          return newReport.id;
-        }),
-      );
-    }
+  static String _mapFirestoreSubmitError(FirebaseException e) {
+    return switch (e.code) {
+      'permission-denied' =>
+        'Izin ditolak Firestore. Pastikan akun Anda aktif dan semua data laporan sudah valid.',
+      'unauthenticated' =>
+        'Sesi login Anda berakhir. Silakan masuk kembali untuk mengirim laporan.',
+      'unavailable' =>
+        'Layanan Firestore sedang tidak terjangkau. Periksa koneksi internet Anda.',
+      'deadline-exceeded' =>
+        'Waktu koneksi ke server habis. Silakan coba kirim ulang.',
+      'invalid-argument' =>
+        'Data laporan tidak sesuai format (periksa ukuran foto atau teks laporan).',
+      _ => 'Gagal menyimpan ke Firestore (${e.code}). Silakan coba lagi.',
+    };
+  }
+
+  void addReport({
+    required String title,
+    required String description,
+    required String category,
+    required String address,
+    required double latitude,
+    required double longitude,
+    required String photoPath,
+    required bool isAnonymous,
+    required int severity,
+  }) {
+    unawaited(
+      submitReportAsync(
+        title: title,
+        description: description,
+        category: category,
+        address: address,
+        latitude: latitude,
+        longitude: longitude,
+        photoPath: photoPath,
+        isAnonymous: isAnonymous,
+        severity: severity,
+      ),
+    );
   }
 
   void toggleUpvote(String reportId) {
@@ -1502,7 +1643,14 @@ class CitizenStore extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _disposed = true;
     _reportsSub?.cancel();
     super.dispose();
   }

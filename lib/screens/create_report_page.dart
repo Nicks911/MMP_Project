@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -402,15 +404,21 @@ class _CreateReportPageState extends State<CreateReportPage> {
         const SizedBox(height: 14),
         TextFormField(
           controller: _addressController,
+          maxLength: 300,
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(
             labelText: 'Nama Jalan / Patokan Lokasi',
             hintText: 'Contoh: Jl. Merdeka dekat taman',
             prefixIcon: Icon(Icons.place_outlined),
+            counterText: '',
           ),
-          validator: (value) => value == null || value.trim().isEmpty
-              ? 'Nama jalan atau patokan wajib diisi'
-              : null,
+          validator: (value) {
+            final address = value?.trim() ?? '';
+            if (address.length < 3) {
+              return 'Nama jalan atau patokan minimal 3 karakter';
+            }
+            return null;
+          },
         ),
       ],
     );
@@ -528,7 +536,9 @@ class _CreateReportPageState extends State<CreateReportPage> {
             ),
             validator: (value) {
               final description = value?.trim() ?? '';
-              if (description.isEmpty) return 'Deskripsi wajib diisi';
+              if (description.length < 5) {
+                return 'Deskripsi minimal 5 karakter';
+              }
               if (description.length > 500) {
                 return 'Deskripsi maksimal 500 karakter';
               }
@@ -671,8 +681,8 @@ class _CreateReportPageState extends State<CreateReportPage> {
     try {
       final photo = await _picker.pickImage(
         source: source,
-        imageQuality: 80,
-        maxWidth: 1280,
+        imageQuality: 65,
+        maxWidth: 960,
       );
       if (photo != null && mounted) setState(() => _photo = photo);
     } catch (error) {
@@ -758,33 +768,79 @@ class _CreateReportPageState extends State<CreateReportPage> {
       _showMessage('Pilih titik lokasi pada peta atau gunakan Lokasi Saya.');
       return;
     }
-    if (_addressController.text.trim().isEmpty) {
-      _showMessage('Isi nama jalan atau patokan lokasi.');
+    if (_addressController.text.trim().length < 3) {
+      _showMessage('Isi nama jalan atau patokan lokasi minimal 3 karakter.');
       return;
     }
     setState(() => _step = 1);
   }
 
-  void _submit() {
-    if (!_formKey.currentState!.validate()) return;
+  Future<String> _preparePhotoForUpload(XFile photo) async {
+    try {
+      final bytes = await photo.readAsBytes();
+      const maxInlinePhotoBytes = 180 * 1024;
+      if (bytes.isNotEmpty && bytes.length <= maxInlinePhotoBytes) {
+        final lower = photo.path.toLowerCase();
+        final mime = lower.endsWith('.png')
+            ? 'image/png'
+            : lower.endsWith('.webp')
+            ? 'image/webp'
+            : 'image/jpeg';
+        return 'data:$mime;base64,${base64Encode(bytes)}';
+      }
+    } catch (e) {
+      debugPrint('CreateReportPage._preparePhotoForUpload note: $e');
+    }
+    return photo.path;
+  }
+
+  Future<void> _submit() async {
+    if (_busy || !_formKey.currentState!.validate()) return;
     final location = _location!;
-    _submitted = true;
-    widget.store.addReport(
-      title: _titleController.text.trim(),
-      description: _descriptionController.text.trim(),
-      category: _category,
-      address: _addressController.text.trim(),
-      latitude: location.latitude,
-      longitude: location.longitude,
-      photoPath: _photo!.path,
-      isAnonymous: _anonymous,
-      severity: _severity,
-    );
-    widget.store.clearDraft();
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Laporan berhasil dikirim.')),
-    );
+    final photo = _photo!;
+
+    setState(() => _busy = true);
+    try {
+      final uploadPhotoPath = widget.store.isFirebaseSession
+          ? await _preparePhotoForUpload(photo)
+          : photo.path;
+
+      final result = await widget.store.submitReportAsync(
+        title: _titleController.text.trim(),
+        description: _descriptionController.text.trim(),
+        category: _category,
+        address: _addressController.text.trim(),
+        latitude: location.latitude,
+        longitude: location.longitude,
+        photoPath: uploadPhotoPath,
+        isAnonymous: _anonymous,
+        severity: _severity,
+      );
+
+      if (!mounted) return;
+      if (!result.success) {
+        setState(() => _busy = false);
+        _showMessage(
+          result.errorMessage ?? 'Gagal mengirim laporan. Silakan coba lagi.',
+        );
+        return;
+      }
+
+      _submitted = true;
+      widget.store.clearDraft();
+      final feedback = result.syncedToFirestore
+          ? 'Laporan berhasil diunggah ke Firestore.'
+          : result.savedOffline
+          ? 'Laporan disimpan offline dan akan disinkronkan saat online.'
+          : 'Laporan berhasil dikirim.';
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.of(context).pop();
+      messenger.showSnackBar(SnackBar(content: Text(feedback)));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _showMessage('Terjadi kesalahan saat mengunggah laporan: $error');
+    }
   }
 
   void _showMessage(String message) {

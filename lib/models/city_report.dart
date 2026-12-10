@@ -226,10 +226,15 @@ class CityReport {
 
   Map<String, dynamic> toFirestore({DateTime? now}) {
     final updated = now ?? updatedAt ?? DateTime.now();
+    final cleanPhotoUrl = isAnonymous ? null : authorPhotoUrl?.trim();
     return {
       'id': id,
       'authorId': authorId,
       'authorName': authorName,
+      if (cleanPhotoUrl != null &&
+          (cleanPhotoUrl.startsWith('https://') ||
+              cleanPhotoUrl.startsWith('http://')))
+        'authorPhotoUrl': cleanPhotoUrl,
       'title': title,
       'description': description,
       'category': category,
