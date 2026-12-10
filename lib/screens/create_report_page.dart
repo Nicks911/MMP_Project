@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,21 +9,32 @@ import 'package:latlong2/latlong.dart';
 
 import '../app/design_tokens.dart';
 import '../config/env_config.dart';
+import '../services/reverse_geocoding_service.dart';
 import '../state/citizen_store.dart';
 import '../widgets/platform_image.dart';
 
 /// Create Report form page matching `design.md` Section 6.2 #8:
 /// - Linear step-by-step form layout (Step 0: Photo & Location, Step 1: Report Details)
 /// - 16:9 Photo area + 1-click "Analisis dengan AI" multimodal simulation
-/// - Interactive mini map (160 dp) + GPS accuracy & compass direction label
+/// - Interactive mini map (160 dp) + GPS accuracy & reverse-geocoded address autofill
 /// - Kategori choices: Jalan, Sampah, Banjir & Drainase, Lampu Jalan, Fasilitas Umum, Pohon Tumbang
 /// - Severity selector (1–5) + Voice input microphone icon button for description
 /// - Duplicate report detection banner (< 100m)
 /// - Automatic draft saving on exit
 class CreateReportPage extends StatefulWidget {
-  const CreateReportPage({super.key, required this.store});
+  const CreateReportPage({
+    super.key,
+    required this.store,
+    this.geocodingService,
+    this.reverseGeocodeOverride,
+    this.currentLocationOverride,
+  });
 
   final CitizenStore store;
+  final ReverseGeocodingService? geocodingService;
+  final Future<String?> Function(double latitude, double longitude)?
+      reverseGeocodeOverride;
+  final Future<LatLng?> Function()? currentLocationOverride;
 
   @override
   State<CreateReportPage> createState() => _CreateReportPageState();
@@ -33,7 +45,10 @@ class _CreateReportPageState extends State<CreateReportPage> {
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _addressController = TextEditingController();
+  final _mapController = MapController();
   final _picker = ImagePicker();
+  late final ReverseGeocodingService _geocodingService;
+  late final bool _ownsGeocodingService;
 
   XFile? _photo;
   LatLng? _location;
@@ -42,9 +57,14 @@ class _CreateReportPageState extends State<CreateReportPage> {
   int _step = 0;
   bool _anonymous = false;
   bool _busy = false;
+  bool _isLocating = false;
+  bool _isResolvingAddress = false;
   bool _isAnalyzingAi = false;
   bool _isListeningVoice = false;
   bool _submitted = false;
+  String? _addressStatusMessage;
+  int _geocodeRequestId = 0;
+  Timer? _geocodeDebounceTimer;
 
   static const _categories = [
     'Jalan',
@@ -58,6 +78,9 @@ class _CreateReportPageState extends State<CreateReportPage> {
   @override
   void initState() {
     super.initState();
+    _ownsGeocodingService = widget.geocodingService == null;
+    _geocodingService = widget.geocodingService ?? ReverseGeocodingService();
+
     // Load draft if available
     final draft = widget.store.currentDraft;
     if (draft != null && !draft.isEmpty) {
@@ -74,13 +97,26 @@ class _CreateReportPageState extends State<CreateReportPage> {
         _photo = XFile(draft.photoPath!);
       }
     }
+
+    if (_location != null && _addressController.text.trim().isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _location != null) {
+          _autofillAddressFor(_location!, debounce: false);
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    _geocodeDebounceTimer?.cancel();
     if (!_submitted) {
       _saveCurrentDraft();
     }
+    if (_ownsGeocodingService) {
+      _geocodingService.dispose();
+    }
+    _mapController.dispose();
     _titleController.dispose();
     _descriptionController.dispose();
     _addressController.dispose();
@@ -324,13 +360,24 @@ class _CreateReportPageState extends State<CreateReportPage> {
             const Expanded(
               child: _FormHeading(
                 title: 'Lokasi Laporan',
-                description: 'Ketuk peta untuk menyesuaikan titik lokasi.',
+                description:
+                    'Ketuk peta atau gunakan Lokasi Saya untuk mengisi alamat otomatis.',
               ),
             ),
             TextButton.icon(
-              onPressed: _busy ? null : _useCurrentLocation,
-              icon: const Icon(Icons.my_location_rounded, size: 18),
-              label: const Text('Lokasi Saya'),
+              key: const ValueKey('create-report-current-location-button'),
+              onPressed: (_busy || _isLocating) ? null : _useCurrentLocation,
+              icon: _isLocating
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: c.primary,
+                      ),
+                    )
+                  : const Icon(Icons.my_location_rounded, size: 18),
+              label: Text(_isLocating ? 'Mencari...' : 'Lokasi Saya'),
             ),
           ],
         ),
@@ -343,10 +390,12 @@ class _CreateReportPageState extends State<CreateReportPage> {
           ),
           clipBehavior: Clip.antiAlias,
           child: FlutterMap(
+            key: const ValueKey('create-report-mini-map'),
+            mapController: _mapController,
             options: MapOptions(
               initialCenter: _location ?? const LatLng(-6.9147, 107.6098),
               initialZoom: 15,
-              onTap: (tapPosition, point) => setState(() => _location = point),
+              onTap: (tapPosition, point) => _selectLocation(point),
             ),
             children: [
               TileLayer(
@@ -403,13 +452,37 @@ class _CreateReportPageState extends State<CreateReportPage> {
         ],
         const SizedBox(height: 14),
         TextFormField(
+          key: const ValueKey('create-report-address-input'),
           controller: _addressController,
           maxLength: 300,
           textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: 'Nama Jalan / Patokan Lokasi',
-            hintText: 'Contoh: Jl. Merdeka dekat taman',
-            prefixIcon: Icon(Icons.place_outlined),
+            hintText: 'Otomatis terisi saat lokasi dipilih, atau ketik manual',
+            helperText: _addressStatusMessage,
+            helperMaxLines: 2,
+            prefixIcon: const Icon(Icons.place_outlined),
+            suffixIcon: _isResolvingAddress
+                ? Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: c.primary,
+                      ),
+                    ),
+                  )
+                : _location != null
+                ? IconButton(
+                    key: const ValueKey('create-report-autofill-address-button'),
+                    tooltip: 'Isi alamat otomatis dari lokasi peta',
+                    onPressed: () =>
+                        _autofillAddressFor(_location!, debounce: false),
+                    icon: const Icon(Icons.auto_fix_high_rounded),
+                  )
+                : null,
             counterText: '',
           ),
           validator: (value) {
@@ -724,38 +797,117 @@ class _CreateReportPageState extends State<CreateReportPage> {
     }
   }
 
-  Future<void> _useCurrentLocation() async {
-    setState(() => _busy = true);
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        _showMessage('Aktifkan layanan lokasi atau pilih titik pada peta.');
-        return;
+  void _selectLocation(LatLng point) {
+    setState(() => _location = point);
+    _autofillAddressFor(point, debounce: true);
+  }
+
+  void _autofillAddressFor(LatLng point, {required bool debounce}) {
+    final requestId = ++_geocodeRequestId;
+    _geocodeDebounceTimer?.cancel();
+
+    setState(() {
+      _isResolvingAddress = true;
+      _addressStatusMessage = 'Mencari alamat dari lokasi...';
+    });
+
+    Future<void> runLookup() async {
+      String? resolved;
+      try {
+        final override = widget.reverseGeocodeOverride;
+        resolved = override != null
+            ? await override(point.latitude, point.longitude)
+            : await _geocodingService.reverseGeocode(
+                point.latitude,
+                point.longitude,
+              );
+      } catch (error) {
+        debugPrint('CreateReportPage reverseGeocode error: $error');
+        resolved = null;
       }
 
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        _showMessage('Izin lokasi ditolak. Pilih titik lokasi langsung pada peta.');
-        return;
-      }
+      if (!mounted || requestId != _geocodeRequestId) return;
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 15),
-        ),
-      );
-      if (!mounted) return;
-      setState(() {
-        _location = LatLng(position.latitude, position.longitude);
+      final cleaned = resolved?.trim();
+      if (cleaned != null && cleaned.isNotEmpty) {
+        _addressController.value = TextEditingValue(
+          text: cleaned,
+          selection: TextSelection.collapsed(offset: cleaned.length),
+          composing: TextRange.empty,
+        );
+        setState(() {
+          _isResolvingAddress = false;
+          _addressStatusMessage =
+              'Alamat terisi otomatis dari lokasi (dapat diubah).';
+        });
+      } else {
+        setState(() {
+          _isResolvingAddress = false;
+          _addressStatusMessage =
+              'Alamat otomatis tidak tersedia. Silakan ketik alamat secara manual.';
+        });
+      }
+    }
+
+    if (debounce) {
+      _geocodeDebounceTimer = Timer(const Duration(milliseconds: 250), () {
+        unawaited(runLookup());
       });
+    } else {
+      unawaited(runLookup());
+    }
+  }
+
+  Future<void> _useCurrentLocation() async {
+    if (_isLocating) return;
+    setState(() => _isLocating = true);
+    try {
+      LatLng? point;
+      if (widget.currentLocationOverride != null) {
+        point = await widget.currentLocationOverride!();
+      } else {
+        if (!await Geolocator.isLocationServiceEnabled()) {
+          if (mounted) {
+            _showMessage('Aktifkan layanan lokasi atau pilih titik pada peta.');
+          }
+          return;
+        }
+
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied) {
+          permission = await Geolocator.requestPermission();
+        }
+        if (permission == LocationPermission.denied ||
+            permission == LocationPermission.deniedForever) {
+          if (mounted) {
+            _showMessage(
+              'Izin lokasi ditolak. Pilih titik lokasi langsung pada peta.',
+            );
+          }
+          return;
+        }
+
+        final position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 15),
+          ),
+        );
+        point = LatLng(position.latitude, position.longitude);
+      }
+
+      if (!mounted || point == null) return;
+      setState(() => _location = point);
+      try {
+        _mapController.move(point, 16);
+      } catch (_) {
+        // Ignore if map camera is not yet attached (e.g., during early layout).
+      }
+      _autofillAddressFor(point, debounce: false);
     } catch (error) {
       if (mounted) _showMessage('Lokasi tidak dapat diambil: $error');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _isLocating = false);
     }
   }
 
@@ -769,7 +921,11 @@ class _CreateReportPageState extends State<CreateReportPage> {
       return;
     }
     if (_addressController.text.trim().length < 3) {
-      _showMessage('Isi nama jalan atau patokan lokasi minimal 3 karakter.');
+      _showMessage(
+        _isResolvingAddress
+            ? 'Sedang mengambil alamat dari lokasi, tunggu sebentar...'
+            : 'Isi nama jalan atau patokan lokasi minimal 3 karakter.',
+      );
       return;
     }
     setState(() => _step = 1);
