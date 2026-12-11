@@ -572,4 +572,133 @@ class AssignmentLog {
       if (verifiedAt != null) 'verifiedAt': Timestamp.fromDate(verifiedAt!),
     };
   }
+
+  AssignmentLog copyWith({
+    AssignmentStatus? assignmentStatus,
+    String? verificationNote,
+    DateTime? verifiedAt,
+  }) {
+    return AssignmentLog(
+      id: id,
+      reportId: reportId,
+      reportTitle: reportTitle,
+      reportAddress: reportAddress,
+      officerId: officerId,
+      officerName: officerName,
+      outcome: outcome,
+      officerNote: officerNote,
+      evidencePhotoPaths: evidencePhotoPaths,
+      assignmentStatus: assignmentStatus ?? this.assignmentStatus,
+      submittedAt: submittedAt,
+      verificationNote: verificationNote ?? this.verificationNote,
+      verifiedAt: verifiedAt ?? this.verifiedAt,
+    );
+  }
 }
+
+/// Lifecycle status of a flagged report or comment in the Moderation Queue.
+enum FlagStatus {
+  pending('Menunggu Tinjauan'),
+  escalatedToAdmin('Dieskalasi ke Admin'),
+  dismissed('Diabaikan / Aman'),
+  resolved('Ditindak Admin');
+
+  const FlagStatus(this.label);
+
+  final String label;
+}
+
+/// Violation classification assigned by Operator before escalating to Admin.
+enum FlagClassification {
+  spam('Spam'),
+  hoax('Hoaks / Palsu'),
+  inappropriate('Konten Tidak Pantas'),
+  duplicate('Laporan Duplikat'),
+  other('Lainnya');
+
+  const FlagClassification(this.label);
+
+  final String label;
+
+  static FlagClassification fromReason(String reason) {
+    final lower = reason.toLowerCase();
+    if (lower.contains('spam')) return FlagClassification.spam;
+    if (lower.contains('hoaks') || lower.contains('hoax') || lower.contains('palsu')) {
+      return FlagClassification.hoax;
+    }
+    if (lower.contains('pantas') || lower.contains('kasar') || lower.contains('sara')) {
+      return FlagClassification.inappropriate;
+    }
+    if (lower.contains('duplikat') || lower.contains('ganda')) {
+      return FlagClassification.duplicate;
+    }
+    return FlagClassification.other;
+  }
+}
+
+/// Persisted moderation flag record reviewed by Operator and acted on by Admin.
+class ContentFlag {
+  const ContentFlag({
+    required this.id,
+    required this.reportId,
+    required this.reportTitle,
+    required this.reportCategory,
+    required this.reason,
+    required this.reportedById,
+    required this.reportedByName,
+    required this.createdAt,
+    this.targetType = 'report',
+    this.commentId,
+    this.contentPreview = '',
+    this.status = FlagStatus.pending,
+    this.classification = FlagClassification.other,
+    this.operatorNote = '',
+    this.reviewedByName,
+    this.reviewedAt,
+  });
+
+  final String id;
+  final String reportId;
+  final String reportTitle;
+  final String reportCategory;
+  final String reason;
+  final String reportedById;
+  final String reportedByName;
+  final DateTime createdAt;
+  final String targetType;
+  final String? commentId;
+  final String contentPreview;
+  final FlagStatus status;
+  final FlagClassification classification;
+  final String operatorNote;
+  final String? reviewedByName;
+  final DateTime? reviewedAt;
+
+  ContentFlag copyWith({
+    FlagStatus? status,
+    FlagClassification? classification,
+    String? operatorNote,
+    String? reviewedByName,
+    DateTime? reviewedAt,
+  }) {
+    return ContentFlag(
+      id: id,
+      reportId: reportId,
+      reportTitle: reportTitle,
+      reportCategory: reportCategory,
+      reason: reason,
+      reportedById: reportedById,
+      reportedByName: reportedByName,
+      createdAt: createdAt,
+      targetType: targetType,
+      commentId: commentId,
+      contentPreview: contentPreview,
+      status: status ?? this.status,
+      classification: classification ?? this.classification,
+      operatorNote: operatorNote ?? this.operatorNote,
+      reviewedByName: reviewedByName ?? this.reviewedByName,
+      reviewedAt: reviewedAt ?? this.reviewedAt,
+    );
+  }
+}
+

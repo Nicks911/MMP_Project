@@ -109,6 +109,7 @@ class AppNotification {
     required this.iconType,
     required this.reportId,
     this.isRead = false,
+    this.targetRoles,
   });
 
   final String id;
@@ -119,6 +120,12 @@ class AppNotification {
   final String reportId;
   final bool isRead;
 
+  /// Roles that should see this notification. `null` means visible to all roles.
+  final Set<UserRole>? targetRoles;
+
+  bool isVisibleTo(UserRole? role) =>
+      role == null || targetRoles == null || targetRoles!.contains(role);
+
   AppNotification copyWith({bool? isRead}) {
     return AppNotification(
       id: id,
@@ -128,6 +135,7 @@ class AppNotification {
       iconType: iconType,
       reportId: reportId,
       isRead: isRead ?? this.isRead,
+      targetRoles: targetRoles,
     );
   }
 }
@@ -140,6 +148,8 @@ class CitizenStore extends ChangeNotifier {
     FirestoreRepository? repository,
   }) : _reports = List.of(demoReports),
        _notifications = _buildInitialNotifications(),
+       _flags = _buildInitialFlags(),
+       _assignmentLogs = _buildInitialAssignmentLogs(demoReports),
        _useFirebase = useFirebase,
        _repository = useFirebase ? (repository ?? FirestoreRepository()) : null;
 
@@ -162,6 +172,8 @@ class CitizenStore extends ChangeNotifier {
   final List<CityReport> _pendingSyncReports = [];
   final List<ChatMessage> _chatHistory = [];
   final List<AppNotification> _notifications;
+  final List<ContentFlag> _flags;
+  final List<AssignmentLog> _assignmentLogs;
 
   String get activeUserName => _activeUserName;
   String get activeUserId => _activeUserId;
@@ -172,9 +184,42 @@ class CitizenStore extends ChangeNotifier {
   ReportDraft? get currentDraft => _currentDraft;
   List<ChatMessage> get chatHistory => List.unmodifiable(_chatHistory);
   List<AppNotification> get notifications => List.unmodifiable(_notifications);
+  List<ContentFlag> get flags => List.unmodifiable(_flags);
+  List<AssignmentLog> get assignmentLogs => List.unmodifiable(_assignmentLogs);
+
+  int get pendingFlagsCount =>
+      _flags.where((f) => f.status == FlagStatus.pending).length;
+
+  int get escalatedFlagsCount =>
+      _flags.where((f) => f.status == FlagStatus.escalatedToAdmin).length;
+
+  /// Verified assignment logs forwarded by Operator for Admin oversight.
+  List<AssignmentLog> get verifiedOversightLogs {
+    final verified = _assignmentLogs
+        .where((log) => log.assignmentStatus == AssignmentStatus.verified)
+        .toList();
+    verified.sort((a, b) {
+      final aTime = a.verifiedAt ?? a.submittedAt;
+      final bTime = b.verifiedAt ?? b.submittedAt;
+      return bTime.compareTo(aTime);
+    });
+    return List.unmodifiable(verified);
+  }
+
+  List<AppNotification> notificationsForRole(UserRole? role) {
+    if (role == null) return notifications;
+    return List.unmodifiable(
+      _notifications.where((n) => n.isVisibleTo(role)),
+    );
+  }
 
   int get unreadNotificationCount =>
       _notifications.where((n) => !n.isRead).length;
+
+  int unreadNotificationCountForRole(UserRole? role) {
+    if (role == null) return unreadNotificationCount;
+    return _notifications.where((n) => !n.isRead && n.isVisibleTo(role)).length;
+  }
 
   void setActiveUserName(String name) {
     if (_activeUserName == name) return;
@@ -491,14 +536,40 @@ class CitizenStore extends ChangeNotifier {
       return false;
     }
 
+    final now = DateTime.now();
     final updatedAssignment = assignment.copyWith(
       status: AssignmentStatus.awaitingVerification,
       outcome: outcome,
       officerNote: cleanNote,
       evidencePhotoPaths: List.unmodifiable(evidencePhotoPaths),
-      submittedAt: DateTime.now(),
+      submittedAt: now,
     );
     _reports[index] = report.copyWith(assignment: updatedAssignment);
+    _assignmentLogs.insert(
+      0,
+      AssignmentLog(
+        id: 'log-${now.microsecondsSinceEpoch}',
+        reportId: report.id,
+        reportTitle: report.title,
+        reportAddress: report.address,
+        officerId: updatedAssignment.officerId,
+        officerName: updatedAssignment.officerName,
+        outcome: outcome,
+        officerNote: cleanNote,
+        evidencePhotoPaths: List.unmodifiable(evidencePhotoPaths),
+        assignmentStatus: AssignmentStatus.awaitingVerification,
+        submittedAt: now,
+      ),
+    );
+    _pushNotification(
+      title: 'Bukti Lapangan Siap Diverifikasi',
+      body:
+          '${updatedAssignment.officerName} mengirim bukti penanganan untuk '
+          '"${report.title}".',
+      iconType: 'verification',
+      reportId: report.id,
+      targetRoles: const {UserRole.operator},
+    );
     notifyListeners();
 
     if (_firebaseSession && _repository != null) {
@@ -569,6 +640,15 @@ class CitizenStore extends ChangeNotifier {
       assignment: newAssignment,
       updatedAt: now,
     );
+    _pushNotification(
+      title: 'Penugasan Baru dari Operator',
+      body:
+          '${officer.name.trim()} ditugaskan menangani "${report.title}" '
+          '(prioritas ${priority.label}).',
+      iconType: 'assignment',
+      reportId: report.id,
+      targetRoles: const {UserRole.petugas, UserRole.warga},
+    );
     notifyListeners();
 
     if (_firebaseSession && _repository != null) {
@@ -587,12 +667,14 @@ class CitizenStore extends ChangeNotifier {
     return true;
   }
 
-  /// Operator Stage 2A: approves Petugas evidence and sets the final public
-  /// status to [ReportStatus.done] or [ReportStatus.cannotResolve].
+  /// Operator Stage 2A: approves Petugas evidence, sets the final public
+  /// status to [ReportStatus.done] or [ReportStatus.cannotResolve], and
+  /// forwards the verified result to Admin oversight (`assignment_logs`).
   bool verifyAssignment({
     required String reportId,
     required AppUser operatorUser,
     required ReportStatus finalStatus,
+    String verificationNote = '',
   }) {
     if (operatorUser.role != UserRole.operator || operatorUser.isSuspended) {
       return false;
@@ -611,6 +693,12 @@ class CitizenStore extends ChangeNotifier {
       return false;
     }
 
+    final now = DateTime.now();
+    final cleanNote = verificationNote.trim();
+    final resolvedNote = cleanNote.isNotEmpty
+        ? cleanNote
+        : 'Diverifikasi oleh ${operatorUser.name} dengan status publik ${finalStatus.label}.';
+
     final updatedAssignment = assignment.copyWith(
       status: AssignmentStatus.verified,
       revisionNote: '',
@@ -618,7 +706,46 @@ class CitizenStore extends ChangeNotifier {
     _reports[index] = report.copyWith(
       status: finalStatus,
       assignment: updatedAssignment,
-      updatedAt: DateTime.now(),
+      updatedAt: now,
+    );
+
+    final logIndex = _assignmentLogs.indexWhere(
+      (log) => log.reportId == reportId,
+    );
+    if (logIndex != -1) {
+      _assignmentLogs[logIndex] = _assignmentLogs[logIndex].copyWith(
+        assignmentStatus: AssignmentStatus.verified,
+        verificationNote: resolvedNote,
+        verifiedAt: now,
+      );
+    } else {
+      _assignmentLogs.insert(
+        0,
+        AssignmentLog(
+          id: 'log-verified-${now.microsecondsSinceEpoch}',
+          reportId: report.id,
+          reportTitle: report.title,
+          reportAddress: report.address,
+          officerId: updatedAssignment.officerId,
+          officerName: updatedAssignment.officerName,
+          outcome: updatedAssignment.outcome ?? OfficerWorkOutcome.resolved,
+          officerNote: updatedAssignment.officerNote,
+          evidencePhotoPaths: updatedAssignment.evidencePhotoPaths,
+          assignmentStatus: AssignmentStatus.verified,
+          submittedAt: updatedAssignment.submittedAt ?? now,
+          verificationNote: resolvedNote,
+          verifiedAt: now,
+        ),
+      );
+    }
+
+    _pushNotification(
+      title: 'Hasil Verifikasi Diteruskan ke Admin',
+      body:
+          'Operator memverifikasi "${report.title}" sebagai ${finalStatus.label}.',
+      iconType: 'verification',
+      reportId: report.id,
+      targetRoles: const {UserRole.warga, UserRole.petugas, UserRole.admin},
     );
     notifyListeners();
 
@@ -632,6 +759,18 @@ class CitizenStore extends ChangeNotifier {
             )
             .catchError((Object e) {
               debugPrint('verifyAssignment sync error: $e');
+            }),
+      );
+      unawaited(
+        _repository
+            .updateLatestAssignmentLog(
+              reportId: reportId,
+              assignmentStatus: AssignmentStatus.verified,
+              verificationNote: resolvedNote,
+              verifiedAt: now,
+            )
+            .catchError((Object e) {
+              debugPrint('verifyAssignment log sync error: $e');
             }),
       );
     }
@@ -663,6 +802,7 @@ class CitizenStore extends ChangeNotifier {
       return false;
     }
 
+    final now = DateTime.now();
     final updatedAssignment = assignment.copyWith(
       status: AssignmentStatus.needsRevision,
       revisionNote: cleanNote,
@@ -670,7 +810,27 @@ class CitizenStore extends ChangeNotifier {
     _reports[index] = report.copyWith(
       status: ReportStatus.inProgress,
       assignment: updatedAssignment,
-      updatedAt: DateTime.now(),
+      updatedAt: now,
+    );
+
+    final logIndex = _assignmentLogs.indexWhere(
+      (log) => log.reportId == reportId,
+    );
+    if (logIndex != -1) {
+      _assignmentLogs[logIndex] = _assignmentLogs[logIndex].copyWith(
+        assignmentStatus: AssignmentStatus.needsRevision,
+        verificationNote: cleanNote,
+      );
+    }
+
+    _pushNotification(
+      title: 'Permintaan Revisi dari Operator',
+      body:
+          'Tugas "${report.title}" dikembalikan ke ${assignment.officerName}: '
+          '$cleanNote',
+      iconType: 'revision',
+      reportId: report.id,
+      targetRoles: const {UserRole.petugas},
     );
     notifyListeners();
 
@@ -686,7 +846,183 @@ class CitizenStore extends ChangeNotifier {
               debugPrint('requestAssignmentRevision sync error: $e');
             }),
       );
+      unawaited(
+        _repository
+            .updateLatestAssignmentLog(
+              reportId: reportId,
+              assignmentStatus: AssignmentStatus.needsRevision,
+              verificationNote: cleanNote,
+            )
+            .catchError((Object e) {
+              debugPrint('requestAssignmentRevision log sync error: $e');
+            }),
+      );
     }
+    return true;
+  }
+
+  /// Persists a user-submitted content flag into the Moderation Queue and
+  /// notifies Operator & Admin.
+  ContentFlag? flagReport({
+    required String reportId,
+    required String reason,
+    String? reporterId,
+    String? reporterName,
+    String? commentId,
+    String? contentPreview,
+  }) {
+    final report = reportById(reportId);
+    if (report == null) return null;
+    final cleanReason = reason.trim().isEmpty ? 'Spam' : reason.trim();
+    final now = DateTime.now();
+    final flag = ContentFlag(
+      id: 'flag-${now.microsecondsSinceEpoch}',
+      reportId: report.id,
+      reportTitle: report.title,
+      reportCategory: report.category,
+      targetType: commentId == null ? 'report' : 'comment',
+      commentId: commentId,
+      contentPreview: (contentPreview ?? report.description).trim(),
+      reason: cleanReason,
+      reportedById: (reporterId ?? _activeUserId).trim().isEmpty
+          ? 'anonymous'
+          : (reporterId ?? _activeUserId).trim(),
+      reportedByName: (reporterName ?? _activeUserName).trim().isEmpty
+          ? 'Warga Kota'
+          : (reporterName ?? _activeUserName).trim(),
+      createdAt: now,
+      status: FlagStatus.pending,
+      classification: FlagClassification.fromReason(cleanReason),
+    );
+    _flags.insert(0, flag);
+    _pushNotification(
+      title: 'Laporan Baru Ditandai (Flag)',
+      body:
+          '"${report.title}" ditandai sebagai $cleanReason oleh '
+          '${flag.reportedByName}.',
+      iconType: 'moderation',
+      reportId: report.id,
+      targetRoles: const {UserRole.operator, UserRole.admin},
+    );
+    notifyListeners();
+    return flag;
+  }
+
+  /// Operator moderation action: classifies a flagged item and escalates it to
+  /// Admin for final soft-delete decision. Operator never soft-deletes content.
+  bool escalateFlagToAdmin({
+    required String flagId,
+    required AppUser operatorUser,
+    required FlagClassification classification,
+    required String operatorNote,
+  }) {
+    if ((operatorUser.role != UserRole.operator &&
+            operatorUser.role != UserRole.admin) ||
+        operatorUser.isSuspended) {
+      return false;
+    }
+    final cleanNote = operatorNote.trim();
+    if (cleanNote.length < 5 || cleanNote.length > 500) {
+      return false;
+    }
+    final index = _flags.indexWhere((f) => f.id == flagId);
+    if (index == -1) return false;
+    final current = _flags[index];
+    if (current.status == FlagStatus.resolved) return false;
+
+    _flags[index] = current.copyWith(
+      status: FlagStatus.escalatedToAdmin,
+      classification: classification,
+      operatorNote: cleanNote,
+      reviewedByName: operatorUser.name,
+      reviewedAt: DateTime.now(),
+    );
+    _pushNotification(
+      title: 'Eskalasi Moderasi dari Operator',
+      body:
+          '"${current.reportTitle}" diklasifikasi ${classification.label} dan '
+          'dieskalasi ke Admin.',
+      iconType: 'moderation',
+      reportId: current.reportId,
+      targetRoles: const {UserRole.admin},
+    );
+    notifyListeners();
+    return true;
+  }
+
+  /// Operator moderation action: marks a pending flag as reviewed & safe
+  /// (no violation found).
+  bool markFlagReviewedNoViolation({
+    required String flagId,
+    required AppUser operatorUser,
+    String operatorNote = '',
+  }) {
+    if ((operatorUser.role != UserRole.operator &&
+            operatorUser.role != UserRole.admin) ||
+        operatorUser.isSuspended) {
+      return false;
+    }
+    final index = _flags.indexWhere((f) => f.id == flagId);
+    if (index == -1) return false;
+    final current = _flags[index];
+    if (current.status == FlagStatus.resolved) return false;
+
+    _flags[index] = current.copyWith(
+      status: FlagStatus.dismissed,
+      operatorNote: operatorNote.trim().isNotEmpty
+          ? operatorNote.trim()
+          : 'Ditinjau oleh ${operatorUser.name}: tidak ditemukan pelanggaran.',
+      reviewedByName: operatorUser.name,
+      reviewedAt: DateTime.now(),
+    );
+    notifyListeners();
+    return true;
+  }
+
+  /// Admin-only moderation action: soft-deletes a flagged report as
+  /// `<telah dihapus admin>` and resolves related flags.
+  bool softDeleteFlaggedReportByAdmin({
+    required String flagId,
+    required AppUser adminUser,
+  }) {
+    if (adminUser.role != UserRole.admin || adminUser.isSuspended) {
+      return false;
+    }
+    final flagIndex = _flags.indexWhere((f) => f.id == flagId);
+    if (flagIndex == -1) return false;
+    final flag = _flags[flagIndex];
+
+    final reportIndex = _reports.indexWhere((r) => r.id == flag.reportId);
+    if (reportIndex != -1) {
+      final report = _reports[reportIndex];
+      _reports[reportIndex] = report.copyWith(
+        title: '<telah dihapus admin>',
+        description: '<telah dihapus admin>',
+        isDeleted: true,
+        updatedAt: DateTime.now(),
+      );
+    }
+
+    for (var i = 0; i < _flags.length; i++) {
+      if (_flags[i].reportId == flag.reportId) {
+        _flags[i] = _flags[i].copyWith(
+          status: FlagStatus.resolved,
+          reviewedByName: adminUser.name,
+          reviewedAt: DateTime.now(),
+        );
+      }
+    }
+
+    _pushNotification(
+      title: 'Tindakan Moderasi Admin',
+      body:
+          'Admin melakukan soft-delete pada laporan "${flag.reportTitle}" '
+          '(<telah dihapus admin>).',
+      iconType: 'moderation',
+      reportId: flag.reportId,
+      targetRoles: const {UserRole.operator, UserRole.warga},
+    );
+    notifyListeners();
     return true;
   }
 
@@ -1777,10 +2113,32 @@ class CitizenStore extends ChangeNotifier {
   }
 
   // Notifications methods
-  void markAllNotificationsAsRead() {
+  void _pushNotification({
+    required String title,
+    required String body,
+    required String iconType,
+    required String reportId,
+    Set<UserRole>? targetRoles,
+  }) {
+    _notifications.insert(
+      0,
+      AppNotification(
+        id: 'notif-${DateTime.now().microsecondsSinceEpoch}-${_notifications.length}',
+        title: title,
+        body: body,
+        timestamp: DateTime.now(),
+        iconType: iconType,
+        reportId: reportId,
+        isRead: false,
+        targetRoles: targetRoles,
+      ),
+    );
+  }
+
+  void markAllNotificationsAsRead({UserRole? role}) {
     var changed = false;
     for (var i = 0; i < _notifications.length; i++) {
-      if (!_notifications[i].isRead) {
+      if (!_notifications[i].isRead && _notifications[i].isVisibleTo(role)) {
         _notifications[i] = _notifications[i].copyWith(isRead: true);
         changed = true;
       }
@@ -1799,6 +2157,39 @@ class CitizenStore extends ChangeNotifier {
   static List<AppNotification> _buildInitialNotifications() {
     return [
       AppNotification(
+        id: 'notif-op-1',
+        title: 'Bukti Lapangan Siap Diverifikasi',
+        body:
+            'Fajar Nugroho mengirim bukti penanganan untuk "Kontainer sampah pasar meluap ke bahu jalan".',
+        timestamp: DateTime.now().subtract(const Duration(minutes: 15)),
+        iconType: 'verification',
+        reportId: 'report-9',
+        isRead: false,
+        targetRoles: const {UserRole.operator},
+      ),
+      AppNotification(
+        id: 'notif-op-2',
+        title: 'Laporan Kendala Menunggu Verifikasi',
+        body:
+            'Sari Wulandari melaporkan kendala lapangan pada "Bangku taman patah dan pagar pembatas miring".',
+        timestamp: DateTime.now().subtract(const Duration(minutes: 35)),
+        iconType: 'verification',
+        reportId: 'report-10',
+        isRead: false,
+        targetRoles: const {UserRole.operator},
+      ),
+      AppNotification(
+        id: 'notif-op-3',
+        title: 'Antrean Moderasi: Flag Baru',
+        body:
+            'Warga menandai laporan "Aspal mengelupas di tanjakan Cihampelas" sebagai Duplikat untuk ditinjau.',
+        timestamp: DateTime.now().subtract(const Duration(hours: 1)),
+        iconType: 'moderation',
+        reportId: 'report-8',
+        isRead: false,
+        targetRoles: const {UserRole.operator, UserRole.admin},
+      ),
+      AppNotification(
         id: 'notif-1',
         title: 'Komentar Baru',
         body: 'Rizky mengomentari laporan "Jalan berlubang di dekat taman"',
@@ -1806,6 +2197,7 @@ class CitizenStore extends ChangeNotifier {
         iconType: 'comment',
         reportId: 'report-1',
         isRead: false,
+        targetRoles: const {UserRole.warga},
       ),
       AppNotification(
         id: 'notif-2',
@@ -1815,6 +2207,7 @@ class CitizenStore extends ChangeNotifier {
         iconType: 'assignment',
         reportId: 'report-1',
         isRead: false,
+        targetRoles: const {UserRole.warga, UserRole.petugas},
       ),
       AppNotification(
         id: 'notif-3',
@@ -1824,8 +2217,113 @@ class CitizenStore extends ChangeNotifier {
         iconType: 'verification',
         reportId: 'report-4',
         isRead: true,
+        targetRoles: const {UserRole.warga, UserRole.operator, UserRole.admin},
       ),
     ];
+  }
+
+  static List<ContentFlag> _buildInitialFlags() {
+    return [
+      ContentFlag(
+        id: 'flag-1',
+        reportId: 'report-8',
+        reportTitle: 'Aspal mengelupas di tanjakan Cihampelas',
+        reportCategory: 'Jalan',
+        contentPreview:
+            'Lapisan aspal selebar 2 meter terkelupas dan berkerikil tajam sehingga ban motor sering selip saat hujan turun.',
+        reason: 'Duplikat',
+        reportedById: 'user-warga-3',
+        reportedByName: 'Siti Rahmawati',
+        createdAt: DateTime.now().subtract(const Duration(minutes: 50)),
+        status: FlagStatus.pending,
+        classification: FlagClassification.duplicate,
+      ),
+      ContentFlag(
+        id: 'flag-2',
+        reportId: 'report-2',
+        reportTitle: 'Sampah menumpuk di taman kota',
+        reportCategory: 'Sampah',
+        contentPreview:
+            'Tempat sampah di area taman sudah penuh dan sampah mulai berserakan di sekitar bangku.',
+        reason: 'Spam',
+        reportedById: 'user-warga-4',
+        reportedByName: 'Hendra Kusuma',
+        createdAt: DateTime.now().subtract(const Duration(hours: 2)),
+        status: FlagStatus.pending,
+        classification: FlagClassification.spam,
+      ),
+      ContentFlag(
+        id: 'flag-3',
+        reportId: 'report-14',
+        reportTitle: 'Tiga tiang lampu PJU berkedip dan padam di Pasteur',
+        reportCategory: 'Lampu Jalan',
+        contentPreview:
+            'Penerangan jalan umum di jalur menuju gerbang tol berkedip-kedip lalu padam total setelah pukul 20.00 WIB.',
+        reason: 'Hoaks',
+        reportedById: 'user-warga-5',
+        reportedByName: 'Nadia Putri',
+        createdAt: DateTime.now().subtract(const Duration(hours: 5)),
+        status: FlagStatus.pending,
+        classification: FlagClassification.hoax,
+      ),
+      ContentFlag(
+        id: 'flag-4',
+        reportId: 'report-15',
+        reportTitle: 'Tumpukan karung puing dibuang di trotoar Braga',
+        reportCategory: 'Sampah',
+        contentPreview:
+            'Beberapa karung berisi puing bangunan diletakkan sembarangan di tepi trotoar sehingga menghalangi pejalan kaki.',
+        reason: 'Tidak pantas',
+        reportedById: 'user-warga-2',
+        reportedByName: 'Agus Setiawan',
+        createdAt: DateTime.now().subtract(const Duration(hours: 7)),
+        status: FlagStatus.escalatedToAdmin,
+        classification: FlagClassification.inappropriate,
+        operatorNote:
+            'Laporan memuat kalimat kurang sopan pada bagian deskripsi, diteruskan ke Admin untuk evaluasi moderasi.',
+        reviewedByName: 'Budi Santoso',
+        reviewedAt: DateTime.now().subtract(const Duration(hours: 6)),
+      ),
+    ];
+  }
+
+  static List<AssignmentLog> _buildInitialAssignmentLogs(
+    List<CityReport> initialReports,
+  ) {
+    final logs = <AssignmentLog>[];
+    for (final report in initialReports) {
+      final a = report.assignment;
+      if (a == null) continue;
+      if (a.status == AssignmentStatus.verified ||
+          a.status == AssignmentStatus.awaitingVerification ||
+          a.status == AssignmentStatus.needsRevision) {
+        final isVerified = a.status == AssignmentStatus.verified;
+        logs.add(
+          AssignmentLog(
+            id: 'log-seed-${report.id}',
+            reportId: report.id,
+            reportTitle: report.title,
+            reportAddress: report.address,
+            officerId: a.officerId,
+            officerName: a.officerName,
+            outcome: a.outcome ?? OfficerWorkOutcome.resolved,
+            officerNote: a.officerNote.isNotEmpty
+                ? a.officerNote
+                : 'Penanganan lapangan dicatat oleh ${a.officerName}.',
+            evidencePhotoPaths: a.evidencePhotoPaths,
+            assignmentStatus: a.status,
+            submittedAt: a.submittedAt ?? a.assignedAt,
+            verificationNote: isVerified
+                ? 'Terverifikasi oleh ${a.assignedByName} dengan status publik ${report.status.label}.'
+                : (a.revisionNote.isNotEmpty ? a.revisionNote : null),
+            verifiedAt: isVerified
+                ? (a.submittedAt ?? a.assignedAt).add(const Duration(hours: 2))
+                : null,
+          ),
+        );
+      }
+    }
+    return logs;
   }
 
   @override

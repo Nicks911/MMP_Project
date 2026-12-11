@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:mmp_project/app/kotaku_app.dart';
 import 'package:mmp_project/models/app_user.dart';
 import 'package:mmp_project/models/city_report.dart';
+import 'package:mmp_project/screens/notification_page.dart';
 import 'package:mmp_project/screens/operator_assignment_page.dart';
+import 'package:mmp_project/screens/operator_map_tab.dart';
+import 'package:mmp_project/screens/operator_moderation_page.dart';
 import 'package:mmp_project/screens/operator_verification_page.dart';
 import 'package:mmp_project/screens/report_detail_page.dart';
+import 'package:mmp_project/services/reverse_geocoding_service.dart';
 import 'package:mmp_project/state/auth_store.dart';
 import 'package:mmp_project/state/citizen_store.dart';
 
@@ -317,7 +323,7 @@ void main() {
         await tester.scrollUntilVisible(
           targetCard,
           250,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: find.byType(Scrollable).last,
         );
         await tester.tap(targetCard);
         await tester.pumpAndSettle();
@@ -336,7 +342,10 @@ void main() {
         expect(find.byType(OperatorAssignmentPage), findsOneWidget);
         expect(find.text('Taman Cempaka, Bandung'), findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey('priority-high')));
+        await _scrollAndTap(
+          tester,
+          find.byKey(const ValueKey('priority-high')),
+        );
         await tester.enterText(
           find.byKey(const ValueKey('operator-instruction-input')),
           'Segera bersihkan sampah di sekitar taman.',
@@ -647,6 +656,301 @@ void main() {
         );
 
         authStore.dispose();
+      },
+    );
+
+    testWidgets(
+      'Operator Pantau feed supports keyword search, category filter, and pagination',
+      (tester) async {
+        final authStore = AuthStore(hashIterations: 100);
+        await tester.pumpWidget(KotaKuApp(authStore: authStore));
+        await tester.pumpAndSettle();
+
+        await _loginOperator(tester);
+
+        // Pagination button appears because demoReports has 15 items (> 6 pageSize).
+        final loadMore = find.byKey(const ValueKey('operator-feed-load-more'));
+        final feedScrollable = find.descendant(
+          of: find.byKey(const ValueKey('operator-feed-list')),
+          matching: find.byType(Scrollable),
+        );
+        await tester.scrollUntilVisible(
+          loadMore,
+          300,
+          scrollable: feedScrollable,
+        );
+        expect(loadMore, findsOneWidget);
+        await tester.tap(loadMore);
+        await tester.pumpAndSettle();
+
+        // Filter by category "Pohon Tumbang".
+        final treeChip = find.byKey(
+          const ValueKey('operator-feed-cat-Pohon Tumbang'),
+        );
+        final catScrollable = find.descendant(
+          of: find.byKey(const ValueKey('operator-feed-category-list')),
+          matching: find.byType(Scrollable),
+        );
+        await tester.scrollUntilVisible(
+          treeChip,
+          200,
+          scrollable: catScrollable,
+        );
+        await tester.tap(treeChip);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Pohon besar miring rawan tumbang ke jalur utama'),
+          findsOneWidget,
+        );
+
+        // Keyword search filters further.
+        await tester.enterText(
+          find.byKey(const ValueKey('operator-feed-search')),
+          'Dago',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Pohon besar miring rawan tumbang ke jalur utama'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Dahan pohon patah menghalangi jalur sepeda'),
+          findsNothing,
+        );
+
+        authStore.dispose();
+      },
+    );
+
+    testWidgets(
+      'Operator opens Moderation Queue, classifies & escalates flag to Admin, and cannot soft-delete',
+      (tester) async {
+        final authStore = AuthStore(hashIterations: 100);
+        await tester.pumpWidget(KotaKuApp(authStore: authStore));
+        await tester.pumpAndSettle();
+
+        await _loginOperator(tester);
+
+        await tester.tap(
+          find.byKey(const ValueKey('operator-open-moderation-button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(OperatorModerationPage), findsOneWidget);
+        // Operator must NOT see Admin-only soft-delete button.
+        expect(
+          find.byKey(const ValueKey('flag-soft-delete-flag-1')),
+          findsNothing,
+        );
+
+        await _scrollAndTap(
+          tester,
+          find.byKey(const ValueKey('flag-escalate-flag-1')),
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('escalate-note-input')),
+          'Terverifikasi duplikat dari laporan Cihampelas lainnya.',
+        );
+        await tester.tap(find.byKey(const ValueKey('escalate-confirm-button')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Terverifikasi duplikat dari laporan Cihampelas'),
+          findsOneWidget,
+        );
+
+        authStore.dispose();
+      },
+    );
+
+    testWidgets(
+      'Operator opens Notifications, marks read, and jumps to ReportDetailPage with Panel Operator',
+      (tester) async {
+        final authStore = AuthStore(hashIterations: 100);
+        await tester.pumpWidget(KotaKuApp(authStore: authStore));
+        await tester.pumpAndSettle();
+
+        await _loginOperator(tester);
+
+        await tester.tap(
+          find.byKey(const ValueKey('role-notifications-button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(NotificationPage), findsOneWidget);
+        expect(
+          find.text('Bukti Lapangan Siap Diverifikasi'),
+          findsAtLeastNWidgets(1),
+        );
+
+        await tester.tap(find.text('Bukti Lapangan Siap Diverifikasi').first);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ReportDetailPage), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('operator-detail-panel')),
+          findsOneWidget,
+        );
+
+        authStore.dispose();
+      },
+    );
+
+    test(
+      'Flag persistence, verification forwarding to Admin oversight, and role notifications work end-to-end',
+      () {
+        final store = CitizenStore();
+        final adminUser = const AppUser(
+          id: 'user-admin-1',
+          name: 'Andi Kusuma',
+          email: 'admin@kotaku.id',
+          role: UserRole.admin,
+        );
+
+        // 1. Flagging persists into queue and notifies Operator.
+        final beforeOpNotifs = store.unreadNotificationCountForRole(
+          UserRole.operator,
+        );
+        final flag = store.flagReport(
+          reportId: 'report-11',
+          reason: 'Hoaks',
+          reporterId: _wargaUser.id,
+          reporterName: _wargaUser.name,
+        );
+        expect(flag, isNotNull);
+        expect(store.flags.any((f) => f.id == flag!.id), isTrue);
+        expect(
+          store.unreadNotificationCountForRole(UserRole.operator),
+          greaterThan(beforeOpNotifs),
+        );
+
+        // 2. Operator escalates flag; Operator cannot soft-delete; Admin can.
+        expect(
+          store.escalateFlagToAdmin(
+            flagId: flag!.id,
+            operatorUser: _operatorUser,
+            classification: FlagClassification.hoax,
+            operatorNote: 'Foto tidak sesuai lokasi jalan Dago.',
+          ),
+          isTrue,
+        );
+        expect(
+          store.softDeleteFlaggedReportByAdmin(
+            flagId: flag.id,
+            adminUser: _operatorUser,
+          ),
+          isFalse,
+        );
+        expect(
+          store.softDeleteFlaggedReportByAdmin(
+            flagId: flag.id,
+            adminUser: adminUser,
+          ),
+          isTrue,
+        );
+        expect(store.reportById('report-11')!.isDeleted, isTrue);
+        expect(
+          store.reportById('report-11')!.title,
+          '<telah dihapus admin>',
+        );
+
+        // 3. Operator verifies report-9 with note -> forwarded to Admin oversight logs.
+        expect(
+          store.verifyAssignment(
+            reportId: 'report-9',
+            operatorUser: _operatorUser,
+            finalStatus: ReportStatus.done,
+            verificationNote: 'Foto kebersihan pasar sudah sesuai standar.',
+          ),
+          isTrue,
+        );
+        final verifiedLog = store.verifiedOversightLogs.firstWhere(
+          (l) => l.reportId == 'report-9',
+        );
+        expect(
+          verifiedLog.verificationNote,
+          'Foto kebersihan pasar sudah sesuai standar.',
+        );
+        expect(verifiedLog.verifiedAt, isNotNull);
+      },
+    );
+
+    testWidgets(
+      'OperatorMapTab supports Nominatim search, category filter, and radius filter without overflow',
+      (tester) async {
+        final mockClient = MockClient((request) async {
+          return http.Response(
+            '[{"display_name":"Jalan Braga, Bandung","lat":"-6.9175","lon":"107.6092"}]',
+            200,
+          );
+        });
+        final geocoding = ReverseGeocodingService(client: mockClient);
+        final store = CitizenStore();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OperatorMapTab(
+                store: store,
+                currentUser: _operatorUser,
+                geocodingService: geocoding,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Toggle filter drawer -> pick category & 1 km radius.
+        await tester.tap(
+          find.byKey(const ValueKey('operator-map-toggle-filters')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('map-radius-1000')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('≤ 1 km'), findsOneWidget);
+
+        // Address search with 800 ms debounce.
+        await tester.enterText(
+          find.byKey(const ValueKey('operator-map-address-search')),
+          'Braga',
+        );
+        await tester.pump(const Duration(milliseconds: 900));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('map-search-suggestion-0')),
+          findsOneWidget,
+        );
+
+        geocoding.dispose();
+        mockClient.close();
+      },
+    );
+
+    testWidgets(
+      'OperatorModerationPage renders without overflow at 320dp & 2.0x text scale',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = CitizenStore();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 640),
+                textScaler: TextScaler.linear(2.0),
+              ),
+              child: OperatorModerationPage(
+                store: store,
+                currentUser: _operatorUser,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
       },
     );
   });

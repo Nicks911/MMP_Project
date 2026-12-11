@@ -39,6 +39,7 @@ const _demoSeeds = <({
   AppUser user,
   String password,
   String note,
+  bool showInLoginPreview,
 })>[
   (
     user: AppUser(
@@ -51,6 +52,7 @@ const _demoSeeds = <({
     ),
     password: 'Warga#2026',
     note: 'Unggah laporan, peta, upvote & diskusi',
+    showInLoginPreview: true,
   ),
   (
     user: AppUser(
@@ -61,6 +63,7 @@ const _demoSeeds = <({
     ),
     password: 'Operator#2026',
     note: 'Penugasan Petugas & verifikasi bukti',
+    showInLoginPreview: true,
   ),
   (
     user: AppUser(
@@ -71,6 +74,42 @@ const _demoSeeds = <({
     ),
     password: 'Petugas#2026',
     note: 'Penanganan lapangan & unggah bukti kerja',
+    showInLoginPreview: true,
+  ),
+  (
+    user: AppUser(
+      id: 'user-petugas-2',
+      name: 'Fajar Nugroho',
+      email: 'petugas2@kotaku.id',
+      role: UserRole.petugas,
+    ),
+    password: 'Petugas#2026',
+    note: 'Petugas lapangan tim drainase & kebersihan',
+    showInLoginPreview: false,
+  ),
+  (
+    user: AppUser(
+      id: 'user-petugas-3',
+      name: 'Sari Wulandari',
+      email: 'petugas3@kotaku.id',
+      role: UserRole.petugas,
+    ),
+    password: 'Petugas#2026',
+    note: 'Petugas lapangan tim jalan & PJU',
+    showInLoginPreview: false,
+  ),
+  (
+    user: AppUser(
+      id: 'user-warga-7',
+      name: 'Bambang Hermawan',
+      email: 'bambang@kotaku.id',
+      role: UserRole.warga,
+      points: 85,
+      badgesCount: 1,
+    ),
+    password: 'Warga#2026',
+    note: 'Akun warga kontributor tambahan',
+    showInLoginPreview: false,
   ),
   (
     user: AppUser(
@@ -81,6 +120,7 @@ const _demoSeeds = <({
     ),
     password: 'Admin#2026',
     note: 'Kelola role/suspend, moderasi & statistik',
+    showInLoginPreview: true,
   ),
   (
     user: AppUser(
@@ -94,21 +134,24 @@ const _demoSeeds = <({
     ),
     password: 'Warga#2026',
     note: 'Uji blokir akun berstatus suspended',
+    showInLoginPreview: true,
   ),
 ];
 
 /// Display list for the temporary testing panel on LoginPage.
 final List<DemoCredentialPreview> demoCredentialPreviews = List.unmodifiable(
-  _demoSeeds.map(
-    (seed) => DemoCredentialPreview(
-      role: seed.user.role,
-      name: seed.user.name,
-      email: seed.user.email,
-      password: seed.password,
-      note: seed.note,
-      isSuspended: seed.user.isSuspended,
-    ),
-  ),
+  _demoSeeds
+      .where((seed) => seed.showInLoginPreview)
+      .map(
+        (seed) => DemoCredentialPreview(
+          role: seed.user.role,
+          name: seed.user.name,
+          email: seed.user.email,
+          password: seed.password,
+          note: seed.note,
+          isSuspended: seed.user.isSuspended,
+        ),
+      ),
 );
 
 /// Sanitized user list for Admin account overview before async PBKDF2 hashing

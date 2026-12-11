@@ -38,42 +38,21 @@ class _OperatorVerificationPageState extends State<OperatorVerificationPage> {
     CityReport report,
     ReportStatus finalStatus,
   ) async {
-    final isDone = finalStatus == ReportStatus.done;
-    final confirmed = await showDialog<bool>(
+    final verificationNote = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          isDone
-              ? 'Setujui Laporan Selesai?'
-              : 'Tetapkan Tidak Dapat Diselesaikan?',
-        ),
-        content: Text(
-          isDone
-              ? 'Status publik laporan "${report.title}" akan diperbarui menjadi '
-                  'Selesai dan penugasan Petugas ditandai Terverifikasi.'
-              : 'Status publik laporan "${report.title}" akan diperbarui menjadi '
-                  'Tidak Dapat Diselesaikan sesuai alasan kendala dari Petugas.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            key: const ValueKey('operator-verify-confirm-dialog-button'),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(isDone ? 'Setujui Selesai' : 'Konfirmasi'),
-          ),
-        ],
+      builder: (_) => _ApproveVerificationDialog(
+        reportTitle: report.title,
+        finalStatus: finalStatus,
       ),
     );
 
-    if (confirmed != true || !mounted) return;
+    if (verificationNote == null || !mounted) return;
 
     final ok = widget.store.verifyAssignment(
       reportId: report.id,
       operatorUser: widget.operatorUser,
       finalStatus: finalStatus,
+      verificationNote: verificationNote,
     );
 
     if (!mounted) return;
@@ -91,7 +70,7 @@ class _OperatorVerificationPageState extends State<OperatorVerificationPage> {
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          'Laporan diverifikasi dengan status publik: ${finalStatus.label}.',
+          'Laporan diverifikasi (${finalStatus.label}) dan diteruskan ke Admin.',
         ),
       ),
     );
@@ -794,6 +773,84 @@ class _RevisionNoteDialogState extends State<_RevisionNoteDialog> {
             }
           },
           child: const Text('Kirim Revisi'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ApproveVerificationDialog extends StatefulWidget {
+  const _ApproveVerificationDialog({
+    required this.reportTitle,
+    required this.finalStatus,
+  });
+
+  final String reportTitle;
+  final ReportStatus finalStatus;
+
+  @override
+  State<_ApproveVerificationDialog> createState() =>
+      _ApproveVerificationDialogState();
+}
+
+class _ApproveVerificationDialogState
+    extends State<_ApproveVerificationDialog> {
+  final _noteController = TextEditingController();
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDone = widget.finalStatus == ReportStatus.done;
+    return AlertDialog(
+      title: Text(
+        isDone
+            ? 'Setujui Laporan Selesai?'
+            : 'Tetapkan Tidak Dapat Diselesaikan?',
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isDone
+                  ? 'Status publik laporan "${widget.reportTitle}" akan diperbarui '
+                      'menjadi Selesai dan hasil verifikasi diteruskan ke Admin.'
+                  : 'Status publik laporan "${widget.reportTitle}" akan diperbarui '
+                      'menjadi Tidak Dapat Diselesaikan dan diteruskan ke Admin.',
+              style: const TextStyle(fontSize: 13, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('operator-verify-note-input'),
+              controller: _noteController,
+              minLines: 2,
+              maxLines: 3,
+              maxLength: 500,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Catatan Verifikasi untuk Admin (Opsional)',
+                hintText:
+                    'Contoh: Bukti foto jelas dan sesuai dengan titik lokasi.',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          key: const ValueKey('operator-verify-confirm-dialog-button'),
+          onPressed: () => Navigator.pop(context, _noteController.text.trim()),
+          child: Text(isDone ? 'Setujui Selesai' : 'Konfirmasi'),
         ),
       ],
     );

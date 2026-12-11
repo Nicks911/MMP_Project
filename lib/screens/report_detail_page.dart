@@ -481,7 +481,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
           content: DropdownButtonFormField<String>(
             initialValue: reason,
             decoration: const InputDecoration(labelText: 'Alasan Flag'),
-            items: ['Spam', 'Hoaks', 'Tidak pantas']
+            items: ['Spam', 'Hoaks', 'Tidak pantas', 'Duplikat']
                 .map(
                   (option) =>
                       DropdownMenuItem(value: option, child: Text(option)),
@@ -497,6 +497,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
               child: const Text('Batal'),
             ),
             FilledButton(
+              key: const ValueKey('flag-submit-button'),
               onPressed: () => Navigator.pop(context, reason),
               child: const Text('Kirim'),
             ),
@@ -505,8 +506,14 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
       ),
     );
     if (selected != null && mounted) {
+      widget.store.flagReport(
+        reportId: report.id,
+        reason: selected,
+        reporterId: widget.currentUser?.id,
+        reporterName: widget.currentUser?.name,
+      );
       _showMessage(
-        'Flag "${report.title}" dicatat untuk ditinjau oleh Operator & Admin.',
+        'Flag "${report.title}" ($selected) masuk ke Antrean Moderasi Operator & Admin.',
       );
     }
   }

@@ -106,7 +106,9 @@ class _CitizenShellState extends State<CitizenShell> {
     return ListenableBuilder(
       listenable: widget.store,
       builder: (context, _) {
-        final unreadCount = widget.store.unreadNotificationCount;
+        final unreadCount = widget.store.unreadNotificationCountForRole(
+          widget.user.role,
+        );
 
         return Scaffold(
           appBar: AppBar(
@@ -126,7 +128,11 @@ class _CitizenShellState extends State<CitizenShell> {
                     tooltip: 'Notifikasi',
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => NotificationPage(store: widget.store),
+                        builder: (_) => NotificationPage(
+                          store: widget.store,
+                          currentUser: widget.user,
+                          authStore: widget.authStore,
+                        ),
                       ),
                     ),
                     icon: const Icon(Icons.notifications_none_rounded),
