@@ -4,7 +4,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../data/demo_accounts.dart';
 import '../data/demo_reports.dart';
+import '../models/app_user.dart';
 import '../models/city_report.dart';
 import '../services/firestore_repository.dart';
 
@@ -153,6 +155,7 @@ class CitizenStore extends ChangeNotifier {
   String _activeUserId;
   String? _activeUserPhotoUrl;
   bool _firebaseSession = false;
+  bool _hasAutoSeeded = false;
   bool _disposed = false;
   StreamSubscription<List<CityReport>>? _reportsSub;
 
@@ -217,6 +220,19 @@ class CitizenStore extends ChangeNotifier {
     return syncedCount;
   }
 
+  Future<({int users, int reports})> seedDemoDataToFirestore({bool isAdmin = false}) async {
+    final repo = _repository;
+    if (repo == null) {
+      return (users: 0, reports: 0);
+    }
+    return repo.seedDemoDataToFirestore(
+      users: demoAccountUsers,
+      reports: demoReports,
+      currentUserId: _activeUserId,
+      isAdmin: isAdmin,
+    );
+  }
+
   void saveDraft(ReportDraft draft, {bool notify = true}) {
     _currentDraft = draft;
     if (notify) notifyListeners();
@@ -251,6 +267,11 @@ class CitizenStore extends ChangeNotifier {
     _reportsSub?.cancel();
     _reportsSub = null;
     _firebaseSession = firebaseSession && _useFirebase && _repository != null;
+
+    if (_firebaseSession && !_hasAutoSeeded) {
+      _hasAutoSeeded = true;
+      unawaited(seedDemoDataToFirestore());
+    }
 
     if (!_firebaseSession) {
       _reports

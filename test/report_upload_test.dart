@@ -41,6 +41,15 @@ class _FakeFirestoreRepository implements FirestoreRepository {
   }) async =>
       const {};
 
+  @override
+  Future<({int reports, int users})> seedDemoDataToFirestore({
+    required List<AppUser> users,
+    required List<CityReport> reports,
+    String? currentUserId,
+    bool isAdmin = false,
+  }) async =>
+      (users: 0, reports: 0);
+
   Future<void> dispose() => _reportsController.close();
 
   @override

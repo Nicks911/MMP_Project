@@ -157,6 +157,24 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const Divider(height: 1, indent: 56),
                 ListTile(
+                  leading: Icon(Icons.cloud_upload_outlined, color: c.primary),
+                  title: const Text('Unggah Seed Data ke Firestore'),
+                  subtitle: const Text('Sinkronkan 17 akun demo & 9 laporan warga'),
+                  onTap: () async {
+                    try {
+                      final result = await widget.store.seedDemoDataToFirestore();
+                      if (!context.mounted) return;
+                      _showMessage(
+                        'Berhasil mengunggah ${result.users} user dan ${result.reports} laporan ke Firestore.',
+                      );
+                    } catch (e) {
+                      if (!context.mounted) return;
+                      _showMessage('Gagal mengunggah seed data: $e');
+                    }
+                  },
+                ),
+                const Divider(height: 1, indent: 56),
+                ListTile(
                   leading: Icon(Icons.cleaning_services_outlined, color: c.danger),
                   title: Text(
                     'Hapus Cache & Riwayat Chat',

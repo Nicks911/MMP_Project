@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../models/app_user.dart';
 import '../models/city_report.dart';
@@ -43,6 +44,93 @@ class FirestoreRepository {
       data['photoUrl'] = FieldValue.delete();
     }
     await _users.doc(user.id).update(data);
+  }
+
+  Future<({int users, int reports})> seedDemoDataToFirestore({
+    required List<AppUser> users,
+    required List<CityReport> reports,
+    String? currentUserId,
+    bool isAdmin = false,
+  }) async {
+    int seededUsers = 0;
+    int seededReports = 0;
+
+    final targetUserId = currentUserId?.trim();
+    if (!isAdmin && (targetUserId == null || targetUserId.isEmpty)) {
+      return (users: 0, reports: 0);
+    }
+
+    for (final user in users) {
+      if (!isAdmin && user.id != targetUserId) {
+        continue;
+      }
+      try {
+        final doc = await _users
+            .doc(user.id)
+            .get()
+            .timeout(const Duration(seconds: 4));
+        if (!doc.exists) {
+          await _users
+              .doc(user.id)
+              .set(user.toFirestore(includeCreatedAt: true))
+              .timeout(const Duration(seconds: 5));
+          seededUsers++;
+        }
+      } catch (e) {
+        debugPrint('seedDemoDataToFirestore user note (${user.id}): $e');
+      }
+    }
+
+    for (final report in reports) {
+      if (!isAdmin && report.authorId != targetUserId) {
+        continue;
+      }
+      try {
+        final doc = await _reports
+            .doc(report.id)
+            .get()
+            .timeout(const Duration(seconds: 4));
+        if (!doc.exists) {
+          final sanitizedPhoto = sanitizeReportPhoto(report.photoPath);
+          final toSave = CityReport(
+            id: report.id,
+            authorId: report.authorId,
+            authorName: _clampText(
+              report.isAnonymous ? 'Warga Anonim' : report.authorName,
+              80,
+            ),
+            authorPhotoUrl: report.isAnonymous ? null : report.authorPhotoUrl,
+            title: _clampText(report.title, 120),
+            description: _clampText(report.description, 2000),
+            category: report.category,
+            address: _clampText(report.address, 300),
+            latitude: report.latitude.clamp(-90.0, 90.0),
+            longitude: report.longitude.clamp(-180.0, 180.0),
+            createdAt: report.createdAt,
+            updatedAt: report.updatedAt ?? report.createdAt,
+            votes: 0,
+            comments: const [],
+            commentsCount: 0,
+            status: ReportStatus.reported,
+            isMine: true,
+            isAnonymous: report.isAnonymous,
+            isPinned: false,
+            isDeleted: false,
+            photoPath: sanitizedPhoto,
+            severity: report.severity.clamp(1, 5),
+          );
+          await _reports
+              .doc(report.id)
+              .set(toSave.toFirestore())
+              .timeout(const Duration(seconds: 5));
+          seededReports++;
+        }
+      } catch (e) {
+        debugPrint('seedDemoDataToFirestore report note (${report.id}): $e');
+      }
+    }
+
+    return (users: seededUsers, reports: seededReports);
   }
 
   Stream<List<AppUser>> watchAllUsers() {

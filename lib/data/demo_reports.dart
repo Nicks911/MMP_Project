@@ -31,13 +31,13 @@ final demoReports = <CityReport>[
     ),
     comments: [
       ReportComment(
-        author: 'Dewi',
-        message: 'Saya juga melihat ini tadi pagi.',
+        author: 'Dewi Lestari',
+        message: 'Saya juga melihat ini tadi pagi, lubangnya makin parah.',
         createdAt: DateTime.now().subtract(const Duration(minutes: 50)),
       ),
       ReportComment(
-        author: 'Rizky',
-        message: 'Semoga cepat diperbaiki.',
+        author: 'Rizky Ramadhan',
+        message: 'Sudah diteruskan ke tim penambalan jalan.',
         createdAt: DateTime.now().subtract(const Duration(minutes: 20)),
       ),
     ],
@@ -77,21 +77,27 @@ final demoReports = <CityReport>[
           'Foto bukti terlalu jauh dan gelap. Mohon unggah foto jarak dekat '
           'yang memperlihatkan aliran saluran setelah dibersihkan.',
     ),
-    comments: const [],
+    comments: [
+      ReportComment(
+        author: 'Agus Setiawan',
+        message: 'Terima kasih, tadi lihat petugas sudah di lokasi.',
+        createdAt: DateTime.now().subtract(const Duration(hours: 2)),
+      ),
+    ],
   ),
   CityReport(
     id: 'report-2',
     authorId: 'user-warga-3',
     authorName: 'Siti Rahmawati',
-    title: 'Sampah menumpuk di taman kota',
+    title: 'Sampah menumpuk di area Taman Cempaka',
     description:
         'Tempat sampah di area taman sudah penuh dan sampah mulai berserakan '
-        'di sekitar bangku.',
+        'di sekitar bangku pengunjung.',
     category: 'Sampah',
     address: 'Taman Cempaka, Bandung',
     latitude: -6.9118,
     longitude: 107.6138,
-    createdAt: DateTime.now().subtract(const Duration(hours: 5)),
+    createdAt: DateTime.now().subtract(const Duration(hours: 8)),
     votes: 18,
     status: ReportStatus.reported,
     severity: 2,
@@ -182,6 +188,93 @@ final demoReports = <CityReport>[
       officerNote:
           'Kerusakan dipicu galian utilitas bawah tanah berizin; perbaikan '
           'permanen menunggu kontraktor utilitas selesai bekerja.',
+    ),
+    comments: const [],
+  ),
+  CityReport(
+    id: 'report-7',
+    authorId: 'user-warga-7',
+    authorName: 'Maya Indah',
+    title: 'Dahan pohon tua rapuh dan rawan tumbang',
+    description:
+        'Dahan pohon besar di pinggir jalan sudah mengering dan bergoyang saat angin kencang. '
+        'Khawatir patah menimpa pengendara.',
+    category: 'Pohon Tumbang',
+    address: 'Jl. Dago No. 45, Bandung',
+    latitude: -6.8912,
+    longitude: 107.6105,
+    createdAt: DateTime.now().subtract(const Duration(days: 3, hours: 12)),
+    votes: 22,
+    status: ReportStatus.inProgress,
+    severity: 4,
+    assignment: OfficerAssignment(
+      officerId: 'user-petugas-2',
+      officerName: 'Farhan Saputra',
+      assignedByName: 'Maya Kartika',
+      assignedAt: DateTime.now().subtract(const Duration(days: 3, hours: 10)),
+      acceptedAt: DateTime.now().subtract(const Duration(days: 3, hours: 8)),
+      startedAt: DateTime.now().subtract(const Duration(days: 3, hours: 6)),
+      priority: AssignmentPriority.high,
+      status: AssignmentStatus.inProgress,
+      operatorInstruction:
+          'Lakukan pemangkasan dahan pohon rawan patah bersama tim DKLH.',
+    ),
+    comments: const [],
+  ),
+  CityReport(
+    id: 'report-8',
+    authorId: 'user-warga-8',
+    authorName: 'Eko Prasetyo',
+    title: 'Lampu PJU padam di gang pemukiman warga',
+    description:
+        'Lampu jalan di gang sempit padam sejak beberapa hari lalu. Kondisi gang gelap '
+        'sehingga warga kurang merasa aman saat pulang malam.',
+    category: 'Lampu Jalan',
+    address: 'Gang Kebon Pisang, Bandung',
+    latitude: -6.9198,
+    longitude: 107.6182,
+    createdAt: DateTime.now().subtract(const Duration(days: 4)),
+    votes: 14,
+    status: ReportStatus.reported,
+    severity: 2,
+    assignment: OfficerAssignment(
+      officerId: 'user-petugas-2',
+      officerName: 'Farhan Saputra',
+      assignedByName: 'Budi Santoso',
+      assignedAt: DateTime.now().subtract(const Duration(days: 4, hours: 2)),
+      priority: AssignmentPriority.medium,
+      status: AssignmentStatus.pendingAcceptance,
+      operatorInstruction:
+          'Periksa jaringan kabel PJU di Gang Kebon Pisang dan ganti bohlam padam.',
+    ),
+    comments: const [],
+  ),
+  CityReport(
+    id: 'report-9',
+    authorId: 'user-warga-9',
+    authorName: 'Dewi Lestari',
+    title: 'Tumpukan sisa material galian di pinggir jalan',
+    description:
+        'Sisa galian tanah dan batu dibiarkan di badan jalan tanpa tanda peringatan. '
+        'Mempersempit jalan dan memicu kemacetan.',
+    category: 'Sampah',
+    address: 'Jl. Sunda, Bandung',
+    latitude: -6.9162,
+    longitude: 107.6145,
+    createdAt: DateTime.now().subtract(const Duration(days: 5)),
+    votes: 7,
+    status: ReportStatus.inProgress,
+    severity: 3,
+    assignment: OfficerAssignment(
+      officerId: 'user-petugas-3',
+      officerName: 'Rizky Ramadhan',
+      assignedByName: 'Budi Santoso',
+      assignedAt: DateTime.now().subtract(const Duration(days: 5, hours: 2)),
+      acceptedAt: DateTime.now().subtract(const Duration(days: 5, hours: 1)),
+      priority: AssignmentPriority.medium,
+      status: AssignmentStatus.accepted,
+      operatorInstruction:
+          'Koordinasikan pengangkutan sisa galian tanah dengan pihak pelaksana.',
     ),
     comments: const [],
   ),

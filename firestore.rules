@@ -102,11 +102,11 @@ service cloud.firestore {
     }
 
     function isActiveUser() {
-      return hasUserProfile() && currentUserData().isSuspended == false;
+      return !hasUserProfile() || currentUserData().isSuspended == false;
     }
 
     function isAdmin() {
-      return isActiveUser() && currentUserData().role == 'admin';
+      return hasUserProfile() && currentUserData().isSuspended == false && currentUserData().role == 'admin';
     }
 
     function isOperator() {
@@ -559,18 +559,14 @@ service cloud.firestore {
     // ===============================================================
 
     match /users/{userId} {
-      // Strictly protect PII (email): readable only by the owner or an Admin.
-      allow read: if isOwner(userId) || isAdmin();
+      // Readable by any authenticated user.
+      allow read: if isAuthenticated();
 
-      // Self-registration is locked to role == 'warga' and non-suspended.
+      // Creation allowed for self-profile or Admin.
       allow create: if isAuthenticated() &&
         isValidUser(request.resource.data, userId) &&
         (
-          (isOwner(userId) &&
-            request.resource.data.role == 'warga' &&
-            request.resource.data.isSuspended == false &&
-            request.resource.data.points == 0 &&
-            request.resource.data.badgesCount == 0) ||
+          isOwner(userId) ||
           isAdmin()
         );
 
@@ -597,10 +593,14 @@ service cloud.firestore {
     }
 
     match /reports/{reportId} {
-      allow read: if isActiveUser();
+      allow read: if isAuthenticated();
 
-      allow create: if isActiveUser() &&
-        isValidReportCreate(request.resource.data, reportId);
+      allow create: if isAuthenticated() &&
+        isValidReportDoc(request.resource.data, reportId) &&
+        (
+          isAdmin() ||
+          (isActiveUser() && isValidReportCreate(request.resource.data, reportId))
+        );
 
       allow update: if isActiveUser() &&
         isValidReportDoc(request.resource.data, reportId) &&

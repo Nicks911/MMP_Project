@@ -593,6 +593,70 @@ class _AdminStatsTab extends StatelessWidget {
               value: '${authStore.allUsers.length}',
               color: isDark ? c.primary : UserRole.admin.color,
             ),
+            const SizedBox(height: 14),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.cloud_upload_outlined,
+                          color: isDark ? c.primary : UserRole.admin.color,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Sinkronisasi Seed Data ke Firestore',
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Unggah 17 akun demo (4 peran) dan 9 laporan warga sekaligus ke Cloud Firestore.',
+                      style: TextStyle(color: c.textSecondary, fontSize: 12),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        icon: const Icon(Icons.cloud_upload_rounded, size: 18),
+                        label: const Text('Unggah Seed Data (Akun & Laporan)'),
+                        onPressed: () async {
+                          try {
+                            final result = await store.seedDemoDataToFirestore(
+                              isAdmin: true,
+                            );
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Berhasil mengunggah ${result.users} akun user dan ${result.reports} laporan ke Cloud Firestore.',
+                                ),
+                              ),
+                            );
+                          } catch (e) {
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Gagal mengunggah seed data: $e'),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         );
       },
