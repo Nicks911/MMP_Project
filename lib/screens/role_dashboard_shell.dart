@@ -11,7 +11,9 @@ import '../widgets/kotaku_bottom_nav_bar.dart';
 import '../widgets/report_card.dart';
 import '../widgets/report_status_style.dart';
 import 'officer_tasks_tab.dart';
+import 'operator_assignment_page.dart';
 import 'operator_map_tab.dart';
+import 'operator_verification_page.dart';
 import 'report_detail_page.dart';
 
 class RoleDashboardShell extends StatefulWidget {
@@ -239,9 +241,15 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
               'hasil penanganan lapangan.',
           store: widget.reportStore,
           accentColor: role.color,
+          currentUser: widget.user,
+          authStore: widget.authStore,
         ),
         _visitedTabs.contains(1)
-            ? OperatorMapTab(store: widget.reportStore)
+            ? OperatorMapTab(
+                store: widget.reportStore,
+                currentUser: widget.user,
+                authStore: widget.authStore,
+              )
             : const SizedBox.shrink(),
         _StatusFilteredReportsTab(
           title: 'Antrean Penugasan Petugas',
@@ -250,6 +258,8 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
               'lapangan menjadi Diproses.',
           store: widget.reportStore,
           statuses: const {ReportStatus.reported, ReportStatus.inProgress},
+          currentUser: widget.user,
+          authStore: widget.authStore,
         ),
         _StatusFilteredReportsTab(
           title: 'Verifikasi Bukti Lapangan',
@@ -262,6 +272,9 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
             ReportStatus.done,
             ReportStatus.cannotResolve,
           },
+          prioritizeAwaitingVerification: true,
+          currentUser: widget.user,
+          authStore: widget.authStore,
         ),
         _RoleProfileTab(
           user: widget.user,
@@ -369,12 +382,16 @@ class _ReportsMonitorTab extends StatelessWidget {
     required this.subtitle,
     required this.store,
     required this.accentColor,
+    this.currentUser,
+    this.authStore,
   });
 
   final String title;
   final String subtitle;
   final CitizenStore store;
   final Color accentColor;
+  final AppUser? currentUser;
+  final AuthStore? authStore;
 
   @override
   Widget build(BuildContext context) {
@@ -411,6 +428,8 @@ class _ReportsMonitorTab extends StatelessWidget {
                   builder: (_) => ReportDetailPage(
                     store: store,
                     reportId: report.id,
+                    currentUser: currentUser,
+                    availableOfficers: authStore?.activeOfficers ?? const [],
                   ),
                 ),
               ),
@@ -428,12 +447,18 @@ class _StatusFilteredReportsTab extends StatelessWidget {
     required this.subtitle,
     required this.store,
     required this.statuses,
+    this.prioritizeAwaitingVerification = false,
+    this.currentUser,
+    this.authStore,
   });
 
   final String title;
   final String subtitle;
   final CitizenStore store;
   final Set<ReportStatus> statuses;
+  final bool prioritizeAwaitingVerification;
+  final AppUser? currentUser;
+  final AuthStore? authStore;
 
   @override
   Widget build(BuildContext context) {
@@ -444,6 +469,16 @@ class _StatusFilteredReportsTab extends StatelessWidget {
         final filtered = store.reports
             .where((report) => statuses.contains(report.status))
             .toList();
+        if (prioritizeAwaitingVerification) {
+          filtered.sort((a, b) {
+            final aWaiting =
+                a.assignment?.status == AssignmentStatus.awaitingVerification;
+            final bWaiting =
+                b.assignment?.status == AssignmentStatus.awaitingVerification;
+            if (aWaiting != bWaiting) return aWaiting ? -1 : 1;
+            return b.createdAt.compareTo(a.createdAt);
+          });
+        }
         return ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           itemCount: filtered.isEmpty ? 2 : filtered.length + 1,
@@ -466,16 +501,82 @@ class _StatusFilteredReportsTab extends StatelessWidget {
               );
             }
             final report = filtered[index - 1];
-            return ReportCard(
-              report: report,
-              onTap: () => Navigator.of(context).push(
+            final operatorUser = currentUser;
+            final isOperator =
+                operatorUser?.role == UserRole.operator &&
+                !(operatorUser?.isSuspended ?? true);
+            final assignment = report.assignment;
+            final canAssign =
+                isOperator &&
+                (report.status == ReportStatus.reported ||
+                    (report.status == ReportStatus.inProgress &&
+                        (assignment == null ||
+                            assignment.status ==
+                                AssignmentStatus.pendingAcceptance)));
+            final isAwaitingVerification =
+                isOperator &&
+                assignment?.status == AssignmentStatus.awaitingVerification;
+
+            void openDetail() {
+              Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => ReportDetailPage(
                     store: store,
                     reportId: report.id,
+                    currentUser: currentUser,
+                    availableOfficers: authStore?.activeOfficers ?? const [],
                   ),
                 ),
-              ),
+              );
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ReportCard(report: report, onTap: openDetail),
+                if (prioritizeAwaitingVerification && isAwaitingVerification)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: FilledButton.icon(
+                      key: ValueKey('queue-verify-${report.id}'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => OperatorVerificationPage(
+                            store: store,
+                            reportId: report.id,
+                            operatorUser: operatorUser!,
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.fact_check_outlined, size: 18),
+                      label: const Text('Verifikasi & Ubah Status'),
+                    ),
+                  )
+                else if (!prioritizeAwaitingVerification && canAssign)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: FilledButton.icon(
+                      key: ValueKey('queue-assign-${report.id}'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => OperatorAssignmentPage(
+                            store: store,
+                            reportId: report.id,
+                            operatorUser: operatorUser!,
+                            availableOfficers:
+                                authStore?.activeOfficers ?? const [],
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.assignment_ind_outlined, size: 18),
+                      label: Text(
+                        assignment == null
+                            ? 'Tugaskan ke Petugas'
+                            : 'Ubah Penugasan Petugas',
+                      ),
+                    ),
+                  ),
+              ],
             );
           },
         );

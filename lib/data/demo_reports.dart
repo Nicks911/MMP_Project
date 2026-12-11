@@ -80,6 +80,43 @@ final demoReports = <CityReport>[
     comments: const [],
   ),
   CityReport(
+    id: 'report-7',
+    authorId: 'user-warga-2',
+    authorName: 'Agus Setiawan',
+    title: 'Dahan pohon patah menghalangi jalur sepeda',
+    description:
+        'Dahan pohon besar patah setelah angin kencang dan menutupi sebagian '
+        'jalur sepeda serta trotoar di depan gedung perkantoran.',
+    category: 'Pohon Tumbang',
+    address: 'Jl. Diponegoro, Bandung',
+    latitude: -6.9024,
+    longitude: 107.6187,
+    createdAt: DateTime.now().subtract(const Duration(days: 4)),
+    votes: 19,
+    status: ReportStatus.inProgress,
+    severity: 4,
+    assignment: OfficerAssignment(
+      officerId: 'user-petugas-1',
+      officerName: 'Dimas Wijaya',
+      assignedById: 'user-operator-1',
+      assignedByName: 'Budi Santoso',
+      assignedAt: DateTime.now().subtract(const Duration(days: 3, hours: 10)),
+      acceptedAt: DateTime.now().subtract(const Duration(days: 3, hours: 8)),
+      startedAt: DateTime.now().subtract(const Duration(days: 3, hours: 6)),
+      submittedAt: DateTime.now().subtract(const Duration(days: 3, hours: 2)),
+      priority: AssignmentPriority.high,
+      status: AssignmentStatus.awaitingVerification,
+      operatorInstruction:
+          'Potong dahan yang patah, bersihkan jalur sepeda, dan kirim foto '
+          'bukti lokasi setelah aman dilalui.',
+      outcome: OfficerWorkOutcome.resolved,
+      officerNote:
+          'Dahan pohon sudah dipotong rapi dan diangkut ke truk dinas. Jalur '
+          'sepeda serta trotoar sudah bersih dan aman dilalui.',
+    ),
+    comments: const [],
+  ),
+  CityReport(
     id: 'report-2',
     authorId: 'user-warga-3',
     authorName: 'Siti Rahmawati',

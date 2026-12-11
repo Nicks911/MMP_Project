@@ -5,7 +5,9 @@ import 'package:latlong2/latlong.dart';
 
 import '../app/design_tokens.dart';
 import '../config/env_config.dart';
+import '../models/app_user.dart';
 import '../models/city_report.dart';
+import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
 import '../widgets/report_status_style.dart';
 import 'report_detail_page.dart';
@@ -14,9 +16,16 @@ import 'report_detail_page.dart';
 /// filter, recenter and "my location" controls, and a marker summary sheet
 /// leading to the report detail.
 class OperatorMapTab extends StatefulWidget {
-  const OperatorMapTab({super.key, required this.store});
+  const OperatorMapTab({
+    super.key,
+    required this.store,
+    this.currentUser,
+    this.authStore,
+  });
 
   final CitizenStore store;
+  final AppUser? currentUser;
+  final AuthStore? authStore;
 
   @override
   State<OperatorMapTab> createState() => _OperatorMapTabState();
@@ -111,8 +120,12 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
   void _openDetail(CityReport report) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            ReportDetailPage(store: widget.store, reportId: report.id),
+        builder: (_) => ReportDetailPage(
+          store: widget.store,
+          reportId: report.id,
+          currentUser: widget.currentUser,
+          availableOfficers: widget.authStore?.activeOfficers ?? const [],
+        ),
       ),
     );
   }

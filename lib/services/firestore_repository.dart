@@ -272,6 +272,21 @@ class FirestoreRepository {
     await batch.commit();
   }
 
+  /// Operator: updates `status`, `assignment`, and `updatedAt` when assigning
+  /// a report to Petugas, approving verification, or requesting revision.
+  /// Matches `isValidOperatorReportUpdate()` in `firestore.rules`.
+  Future<void> updateReportByOperator({
+    required String reportId,
+    required ReportStatus status,
+    required OfficerAssignment assignment,
+  }) async {
+    await _reports.doc(reportId).update({
+      'status': status.name,
+      'assignment': assignment.toFirestore(),
+      'updatedAt': Timestamp.now(),
+    });
+  }
+
   Stream<List<AssignmentLog>> watchOfficerLogs(String officerId) {
     return _assignmentLogs
         .where('officerId', isEqualTo: officerId)

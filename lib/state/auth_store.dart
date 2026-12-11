@@ -146,6 +146,22 @@ class AuthStore extends ChangeNotifier {
     return List.unmodifiable(_accounts.values.map((record) => record.user));
   }
 
+  /// Active field officers ([UserRole.petugas] and not suspended) available
+  /// for Operator assignment.
+  List<AppUser> get activeOfficers {
+    final officers = allUsers
+        .where((user) => user.role == UserRole.petugas && !user.isSuspended)
+        .toList();
+    if (officers.isEmpty && _isFirebaseSession) {
+      return List.unmodifiable(
+        demoAccountUsers.where(
+          (user) => user.role == UserRole.petugas && !user.isSuspended,
+        ),
+      );
+    }
+    return List.unmodifiable(officers);
+  }
+
   Future<void> _ensureLocalAccountsReady() {
     if (_localInitDone) {
       return SynchronousFuture<void>(null);

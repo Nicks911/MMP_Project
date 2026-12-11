@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../data/demo_reports.dart';
+import '../models/app_user.dart';
 import '../models/city_report.dart';
 import '../services/firestore_repository.dart';
 
@@ -248,17 +249,28 @@ class CitizenStore extends ChangeNotifier {
       return;
     }
 
+    final wasFirebaseSession = _firebaseSession;
     _reportsSub?.cancel();
     _reportsSub = null;
     _firebaseSession = firebaseSession && _useFirebase && _repository != null;
 
     if (!_firebaseSession) {
-      _reports
-        ..clear()
-        ..addAll(demoReports);
-      _commentsByReport.clear();
-      _upvotedReportIds.clear();
-      _checkedUpvoteReportIds.clear();
+      if (wasFirebaseSession) {
+        _reports
+          ..clear()
+          ..addAll(demoReports);
+        _commentsByReport.clear();
+        _upvotedReportIds.clear();
+        _checkedUpvoteReportIds.clear();
+      } else if (userId.isNotEmpty) {
+        for (var i = 0; i < _reports.length; i++) {
+          final report = _reports[i];
+          final shouldBeMine = report.authorId == userId;
+          if (report.isMine != shouldBeMine) {
+            _reports[i] = report.copyWith(isMine: shouldBeMine);
+          }
+        }
+      }
       notifyListeners();
       return;
     }
@@ -498,6 +510,180 @@ class CitizenStore extends ChangeNotifier {
             )
             .catchError((Object e) {
               debugPrint('submitAssignmentReport sync error: $e');
+            }),
+      );
+    }
+    return true;
+  }
+
+  /// Operator Stage 1: assigns a report to an active Petugas and sets
+  /// the public [CityReport.status] to [ReportStatus.inProgress] ("Diproses").
+  bool assignReportToOfficer({
+    required String reportId,
+    required AppUser operatorUser,
+    required AppUser officer,
+    required AssignmentPriority priority,
+    required String instruction,
+  }) {
+    if (operatorUser.role != UserRole.operator || operatorUser.isSuspended) {
+      return false;
+    }
+    if (officer.role != UserRole.petugas || officer.isSuspended) {
+      return false;
+    }
+    final cleanInstruction = instruction.trim();
+    if (cleanInstruction.isEmpty || cleanInstruction.length > 500) {
+      return false;
+    }
+
+    final index = _reports.indexWhere((r) => r.id == reportId);
+    if (index == -1) return false;
+    final report = _reports[index];
+    if (report.isDeleted) return false;
+
+    final canAssign =
+        report.status == ReportStatus.reported ||
+        (report.status == ReportStatus.inProgress &&
+            (report.assignment == null ||
+                report.assignment!.status ==
+                    AssignmentStatus.pendingAcceptance));
+    if (!canAssign) return false;
+
+    final now = DateTime.now();
+    final operatorDisplayName = operatorUser.name.trim().length >= 2
+        ? operatorUser.name.trim()
+        : 'Operator';
+    final newAssignment = OfficerAssignment(
+      officerId: officer.id,
+      officerName: officer.name.trim(),
+      assignedById: operatorUser.id,
+      assignedByName: operatorDisplayName,
+      assignedAt: now,
+      priority: priority,
+      status: AssignmentStatus.pendingAcceptance,
+      operatorInstruction: cleanInstruction,
+    );
+
+    _reports[index] = report.copyWith(
+      status: ReportStatus.inProgress,
+      assignment: newAssignment,
+      updatedAt: now,
+    );
+    notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      unawaited(
+        _repository
+            .updateReportByOperator(
+              reportId: reportId,
+              status: ReportStatus.inProgress,
+              assignment: newAssignment,
+            )
+            .catchError((Object e) {
+              debugPrint('assignReportToOfficer sync error: $e');
+            }),
+      );
+    }
+    return true;
+  }
+
+  /// Operator Stage 2A: approves Petugas evidence and sets the final public
+  /// status to [ReportStatus.done] or [ReportStatus.cannotResolve].
+  bool verifyAssignment({
+    required String reportId,
+    required AppUser operatorUser,
+    required ReportStatus finalStatus,
+  }) {
+    if (operatorUser.role != UserRole.operator || operatorUser.isSuspended) {
+      return false;
+    }
+    if (finalStatus != ReportStatus.done &&
+        finalStatus != ReportStatus.cannotResolve) {
+      return false;
+    }
+
+    final index = _reports.indexWhere((r) => r.id == reportId);
+    if (index == -1) return false;
+    final report = _reports[index];
+    final assignment = report.assignment;
+    if (assignment == null ||
+        assignment.status != AssignmentStatus.awaitingVerification) {
+      return false;
+    }
+
+    final updatedAssignment = assignment.copyWith(
+      status: AssignmentStatus.verified,
+      revisionNote: '',
+    );
+    _reports[index] = report.copyWith(
+      status: finalStatus,
+      assignment: updatedAssignment,
+      updatedAt: DateTime.now(),
+    );
+    notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      unawaited(
+        _repository
+            .updateReportByOperator(
+              reportId: reportId,
+              status: finalStatus,
+              assignment: updatedAssignment,
+            )
+            .catchError((Object e) {
+              debugPrint('verifyAssignment sync error: $e');
+            }),
+      );
+    }
+    return true;
+  }
+
+  /// Operator Stage 2B: returns the assignment to Petugas with status
+  /// [AssignmentStatus.needsRevision] and a required [revisionNote].
+  /// Keeps public [CityReport.status] at [ReportStatus.inProgress] ("Diproses").
+  bool requestAssignmentRevision({
+    required String reportId,
+    required AppUser operatorUser,
+    required String revisionNote,
+  }) {
+    if (operatorUser.role != UserRole.operator || operatorUser.isSuspended) {
+      return false;
+    }
+    final cleanNote = revisionNote.trim();
+    if (cleanNote.isEmpty || cleanNote.length > 500) {
+      return false;
+    }
+
+    final index = _reports.indexWhere((r) => r.id == reportId);
+    if (index == -1) return false;
+    final report = _reports[index];
+    final assignment = report.assignment;
+    if (assignment == null ||
+        assignment.status != AssignmentStatus.awaitingVerification) {
+      return false;
+    }
+
+    final updatedAssignment = assignment.copyWith(
+      status: AssignmentStatus.needsRevision,
+      revisionNote: cleanNote,
+    );
+    _reports[index] = report.copyWith(
+      status: ReportStatus.inProgress,
+      assignment: updatedAssignment,
+      updatedAt: DateTime.now(),
+    );
+    notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      unawaited(
+        _repository
+            .updateReportByOperator(
+              reportId: reportId,
+              status: ReportStatus.inProgress,
+              assignment: updatedAssignment,
+            )
+            .catchError((Object e) {
+              debugPrint('requestAssignmentRevision sync error: $e');
             }),
       );
     }
