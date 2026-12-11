@@ -126,7 +126,7 @@ final demoReports = <CityReport>[
     id: 'report-2',
     authorId: 'user-warga-3',
     authorName: 'Siti Rahmawati',
-    title: 'Sampah menumpuk di area Taman Cempaka',
+    title: 'Sampah menumpuk di taman kota',
     description:
         'Tempat sampah di area taman sudah penuh dan sampah mulai berserakan '
         'di sekitar bangku pengunjung.',
@@ -229,79 +229,6 @@ final demoReports = <CityReport>[
     comments: const [],
   ),
   CityReport(
-<<<<<<< HEAD
-    id: 'report-7',
-    authorId: 'user-warga-7',
-    authorName: 'Maya Indah',
-    title: 'Dahan pohon tua rapuh dan rawan tumbang',
-    description:
-        'Dahan pohon besar di pinggir jalan sudah mengering dan bergoyang saat angin kencang. '
-        'Khawatir patah menimpa pengendara.',
-    category: 'Pohon Tumbang',
-    address: 'Jl. Dago No. 45, Bandung',
-    latitude: -6.8912,
-    longitude: 107.6105,
-    createdAt: DateTime.now().subtract(const Duration(days: 3, hours: 12)),
-    votes: 22,
-    status: ReportStatus.inProgress,
-    severity: 4,
-    assignment: OfficerAssignment(
-      officerId: 'user-petugas-2',
-      officerName: 'Farhan Saputra',
-      assignedByName: 'Maya Kartika',
-      assignedAt: DateTime.now().subtract(const Duration(days: 3, hours: 10)),
-      acceptedAt: DateTime.now().subtract(const Duration(days: 3, hours: 8)),
-      startedAt: DateTime.now().subtract(const Duration(days: 3, hours: 6)),
-      priority: AssignmentPriority.high,
-      status: AssignmentStatus.inProgress,
-      operatorInstruction:
-          'Lakukan pemangkasan dahan pohon rawan patah bersama tim DKLH.',
-    ),
-    comments: const [],
-  ),
-  CityReport(
-    id: 'report-8',
-    authorId: 'user-warga-8',
-    authorName: 'Eko Prasetyo',
-    title: 'Lampu PJU padam di gang pemukiman warga',
-    description:
-        'Lampu jalan di gang sempit padam sejak beberapa hari lalu. Kondisi gang gelap '
-        'sehingga warga kurang merasa aman saat pulang malam.',
-    category: 'Lampu Jalan',
-    address: 'Gang Kebon Pisang, Bandung',
-    latitude: -6.9198,
-    longitude: 107.6182,
-    createdAt: DateTime.now().subtract(const Duration(days: 4)),
-    votes: 14,
-    status: ReportStatus.reported,
-    severity: 2,
-    assignment: OfficerAssignment(
-      officerId: 'user-petugas-2',
-      officerName: 'Farhan Saputra',
-      assignedByName: 'Budi Santoso',
-      assignedAt: DateTime.now().subtract(const Duration(days: 4, hours: 2)),
-      priority: AssignmentPriority.medium,
-      status: AssignmentStatus.pendingAcceptance,
-      operatorInstruction:
-          'Periksa jaringan kabel PJU di Gang Kebon Pisang dan ganti bohlam padam.',
-    ),
-    comments: const [],
-  ),
-  CityReport(
-    id: 'report-9',
-    authorId: 'user-warga-9',
-    authorName: 'Dewi Lestari',
-    title: 'Tumpukan sisa material galian di pinggir jalan',
-    description:
-        'Sisa galian tanah dan batu dibiarkan di badan jalan tanpa tanda peringatan. '
-        'Mempersempit jalan dan memicu kemacetan.',
-    category: 'Sampah',
-    address: 'Jl. Sunda, Bandung',
-    latitude: -6.9162,
-    longitude: 107.6145,
-    createdAt: DateTime.now().subtract(const Duration(days: 5)),
-    votes: 7,
-=======
     id: 'report-8',
     authorId: 'user-warga-7',
     authorName: 'Bambang Hermawan',
@@ -519,21 +446,10 @@ final demoReports = <CityReport>[
     longitude: 107.6095,
     createdAt: DateTime.now().subtract(const Duration(hours: 9)),
     votes: 8,
->>>>>>> 43d09162e750c9a8edea51f46da30d423c0578f2
     status: ReportStatus.inProgress,
     severity: 3,
     assignment: OfficerAssignment(
       officerId: 'user-petugas-3',
-<<<<<<< HEAD
-      officerName: 'Rizky Ramadhan',
-      assignedByName: 'Budi Santoso',
-      assignedAt: DateTime.now().subtract(const Duration(days: 5, hours: 2)),
-      acceptedAt: DateTime.now().subtract(const Duration(days: 5, hours: 1)),
-      priority: AssignmentPriority.medium,
-      status: AssignmentStatus.accepted,
-      operatorInstruction:
-          'Koordinasikan pengangkutan sisa galian tanah dengan pihak pelaksana.',
-=======
       officerName: 'Sari Wulandari',
       assignedById: 'user-operator-1',
       assignedByName: 'Budi Santoso',
@@ -543,7 +459,6 @@ final demoReports = <CityReport>[
       status: AssignmentStatus.accepted,
       operatorInstruction:
           'Koordinasikan pengangkutan puing dan pastikan trotoar bebas hambatan.',
->>>>>>> 43d09162e750c9a8edea51f46da30d423c0578f2
     ),
     comments: const [],
   ),

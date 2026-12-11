@@ -134,6 +134,7 @@ const _demoSeeds =
         ),
         password: 'Admin#2026',
         note: 'Admin Sistem · Moderasi konten & audit log',
+        showInLoginPreview: false,
       ),
 
       // --- SUSPENDED ACCOUNT (FOR TESTING) ---

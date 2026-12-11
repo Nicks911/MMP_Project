@@ -111,14 +111,22 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
         Navigator.pop(context, true);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(result.message ?? 'Profil berhasil diperbarui.'),
+            content: Text(
+              result.message.isNotEmpty
+                  ? result.message
+                  : 'Profil berhasil diperbarui.',
+            ),
           ),
         );
       } else {
         setState(() => _busy = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(result.message ?? 'Gagal memperbarui profil.'),
+            content: Text(
+              result.message.isNotEmpty
+                  ? result.message
+                  : 'Gagal memperbarui profil.',
+            ),
           ),
         );
       }
@@ -162,7 +170,7 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
                                 width: 84,
                                 height: 84,
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => _buildInitials(c),
+                                errorBuilder: (_, _, _) => _buildInitials(c),
                               )
                             : _buildInitials(c),
                       ),
