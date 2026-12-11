@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/design_tokens.dart';
+import '../models/app_user.dart';
 import '../models/city_report.dart';
 import '../state/citizen_store.dart';
 import '../widgets/before_after_slider.dart';
@@ -8,6 +9,8 @@ import '../widgets/empty_state_view.dart';
 import '../widgets/platform_image.dart';
 import '../widgets/report_status_style.dart';
 import '../widgets/soft_deleted_block.dart';
+import 'operator_assignment_page.dart';
+import 'operator_verification_page.dart';
 
 /// Report Detail Page matching `design.md` Section 6.2 #9:
 /// - AppBar: back button + 3-dot menu (Share, Export PDF, Flag, Delete if owned)
@@ -18,6 +21,7 @@ import '../widgets/soft_deleted_block.dart';
 /// - Description text
 /// - Location block: address, compass direction, 'Petunjuk Arah' button
 /// - Context action bar: Upvote button with count + comments count + Flag
+/// - Panel Operator (when viewed by an active Operator)
 /// - ReportTimeline with vertical 2 px connecting line
 /// - Comments list with soft-deleted support + sticky comment bar
 class ReportDetailPage extends StatefulWidget {
@@ -25,10 +29,14 @@ class ReportDetailPage extends StatefulWidget {
     super.key,
     required this.store,
     required this.reportId,
+    this.currentUser,
+    this.availableOfficers = const [],
   });
 
   final CitizenStore store;
   final String reportId;
+  final AppUser? currentUser;
+  final List<AppUser> availableOfficers;
 
   @override
   State<ReportDetailPage> createState() => _ReportDetailPageState();
@@ -163,6 +171,16 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      if (widget.currentUser?.role == UserRole.operator &&
+                          !(widget.currentUser?.isSuspended ?? true)) ...[
+                        const SizedBox(height: 12),
+                        _OperatorActionPanel(
+                          report: report,
+                          operatorUser: widget.currentUser!,
+                          availableOfficers: widget.availableOfficers,
+                          store: widget.store,
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       Row(
                         children: [
@@ -463,7 +481,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
           content: DropdownButtonFormField<String>(
             initialValue: reason,
             decoration: const InputDecoration(labelText: 'Alasan Flag'),
-            items: ['Spam', 'Hoaks', 'Tidak pantas']
+            items: ['Spam', 'Hoaks', 'Tidak pantas', 'Duplikat']
                 .map(
                   (option) =>
                       DropdownMenuItem(value: option, child: Text(option)),
@@ -479,6 +497,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
               child: const Text('Batal'),
             ),
             FilledButton(
+              key: const ValueKey('flag-submit-button'),
               onPressed: () => Navigator.pop(context, reason),
               child: const Text('Kirim'),
             ),
@@ -487,8 +506,14 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
       ),
     );
     if (selected != null && mounted) {
+      widget.store.flagReport(
+        reportId: report.id,
+        reason: selected,
+        reporterId: widget.currentUser?.id,
+        reporterName: widget.currentUser?.name,
+      );
       _showMessage(
-        'Flag "${report.title}" dicatat untuk ditinjau oleh Operator & Admin.',
+        'Flag "${report.title}" ($selected) masuk ke Antrean Moderasi Operator & Admin.',
       );
     }
   }
@@ -911,3 +936,201 @@ class _CommentTile extends StatelessWidget {
 }
 
 String _dateLabel(DateTime date) => formatReportTimeAgo(date);
+
+class _OperatorActionPanel extends StatelessWidget {
+  const _OperatorActionPanel({
+    required this.report,
+    required this.operatorUser,
+    required this.availableOfficers,
+    required this.store,
+  });
+
+  final CityReport report;
+  final AppUser operatorUser;
+  final List<AppUser> availableOfficers;
+  final CitizenStore store;
+
+  void _openAssignment(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OperatorAssignmentPage(
+          store: store,
+          reportId: report.id,
+          operatorUser: operatorUser,
+          availableOfficers: availableOfficers,
+        ),
+      ),
+    );
+  }
+
+  void _openVerification(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OperatorVerificationPage(
+          store: store,
+          reportId: report.id,
+          operatorUser: operatorUser,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    final assignment = report.assignment;
+    final canAssign =
+        report.status == ReportStatus.reported ||
+        (report.status == ReportStatus.inProgress &&
+            (assignment == null ||
+                assignment.status == AssignmentStatus.pendingAcceptance));
+
+    return Card(
+      key: const ValueKey('operator-detail-panel'),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.assignment_ind_outlined,
+                      size: 18,
+                      color: c.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Panel Operator',
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                if (assignment != null)
+                  AssignmentStatusBadge(status: assignment.status),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (assignment == null) ...[
+              Text(
+                report.status == ReportStatus.reported
+                    ? 'Laporan ini belum ditugaskan ke Petugas lapangan. Pilih '
+                        'Petugas aktif untuk mulai memproses laporan.'
+                    : 'Laporan belum memiliki data penugasan Petugas.',
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+            ] else ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  AssignmentPriorityBadge(priority: assignment.priority),
+                  if (assignment.outcome != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(
+                          KotaKuLayout.radiusChip,
+                        ),
+                      ),
+                      child: Text(
+                        assignment.outcome!.label,
+                        style: TextStyle(
+                          color: c.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Petugas: ${assignment.officerName}',
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (assignment.operatorInstruction.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Instruksi: ${assignment.operatorInstruction}',
+                  style: TextStyle(
+                    color: c.textSecondary,
+                    fontSize: 12.5,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+              if (assignment.status == AssignmentStatus.needsRevision &&
+                  assignment.revisionNote.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Catatan revisi: ${assignment.revisionNote}',
+                  style: TextStyle(
+                    color: c.danger,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ],
+            const SizedBox(height: 12),
+            if (assignment?.status == AssignmentStatus.awaitingVerification)
+              FilledButton.icon(
+                key: const ValueKey('operator-open-verification-button'),
+                onPressed: () => _openVerification(context),
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Verifikasi Bukti Petugas'),
+              )
+            else if (canAssign)
+              FilledButton.icon(
+                key: const ValueKey('operator-open-assign-button'),
+                onPressed: () => _openAssignment(context),
+                icon: const Icon(Icons.assignment_ind_outlined),
+                label: Text(
+                  assignment == null
+                      ? 'Tugaskan ke Petugas'
+                      : 'Ubah Penugasan Petugas',
+                ),
+              )
+            else if (assignment != null)
+              OutlinedButton.icon(
+                key: const ValueKey('operator-open-verification-button'),
+                onPressed: () => _openVerification(context),
+                icon: const Icon(Icons.fact_check_outlined),
+                label: Text(
+                  assignment.status == AssignmentStatus.verified
+                      ? 'Lihat Hasil Verifikasi'
+                      : 'Lihat Detail Penugasan',
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+

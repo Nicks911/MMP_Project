@@ -360,9 +360,62 @@ class FirestoreRepository {
     await batch.commit();
   }
 
+  /// Operator: updates `status`, `assignment`, and `updatedAt` when assigning
+  /// a report to Petugas, approving verification, or requesting revision.
+  /// Matches `isValidOperatorReportUpdate()` in `firestore.rules`.
+  Future<void> updateReportByOperator({
+    required String reportId,
+    required ReportStatus status,
+    required OfficerAssignment assignment,
+  }) async {
+    await _reports.doc(reportId).update({
+      'status': status.name,
+      'assignment': assignment.toFirestore(),
+      'updatedAt': Timestamp.now(),
+    });
+  }
+
+  /// Operator / Admin: updates the latest `assignment_logs` document for
+  /// [reportId] with verification status, optional note, and verification
+  /// timestamp so verified results are forwarded to Admin oversight.
+  /// Matches `isValidAssignmentLogUpdate()` in `firestore.rules`.
+  Future<void> updateLatestAssignmentLog({
+    required String reportId,
+    required AssignmentStatus assignmentStatus,
+    String? verificationNote,
+    DateTime? verifiedAt,
+  }) async {
+    final snapshot = await _assignmentLogs
+        .where('reportId', isEqualTo: reportId)
+        .orderBy('submittedAt', descending: true)
+        .limit(1)
+        .get();
+    if (snapshot.docs.isEmpty) return;
+    final cleanNote = verificationNote?.trim();
+    final updates = <String, dynamic>{
+      'assignmentStatus': assignmentStatus.name,
+      if (cleanNote != null && cleanNote.isNotEmpty)
+        'verificationNote': _clampText(cleanNote, 500),
+      if (verifiedAt != null) 'verifiedAt': Timestamp.fromDate(verifiedAt),
+    };
+    await snapshot.docs.first.reference.update(updates);
+  }
+
   Stream<List<AssignmentLog>> watchOfficerLogs(String officerId) {
     return _assignmentLogs
         .where('officerId', isEqualTo: officerId)
+        .orderBy('submittedAt', descending: true)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => AssignmentLog.fromFirestore(doc.data(), id: doc.id))
+              .toList(),
+        );
+  }
+
+  Stream<List<AssignmentLog>> watchVerifiedLogs() {
+    return _assignmentLogs
+        .where('assignmentStatus', isEqualTo: AssignmentStatus.verified.name)
         .orderBy('submittedAt', descending: true)
         .snapshots()
         .map(

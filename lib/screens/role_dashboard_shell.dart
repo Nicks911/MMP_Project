@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../app/design_tokens.dart';
 import '../models/app_user.dart';
@@ -10,8 +11,12 @@ import '../widgets/empty_state_view.dart';
 import '../widgets/kotaku_bottom_nav_bar.dart';
 import '../widgets/report_card.dart';
 import '../widgets/report_status_style.dart';
+import 'notification_page.dart';
 import 'officer_tasks_tab.dart';
+import 'operator_assignment_page.dart';
 import 'operator_map_tab.dart';
+import 'operator_moderation_page.dart';
+import 'operator_verification_page.dart';
 import 'report_detail_page.dart';
 
 class RoleDashboardShell extends StatefulWidget {
@@ -61,7 +66,6 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final navSpec = _navSpecForRole(widget.user.role);
     final pages = _pagesForRole(widget.user.role);
     final safeIndex = _tab.clamp(0, pages.length - 1);
@@ -69,11 +73,6 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
     final int? selectedSideIndex = safeIndex == centerTabIndex
         ? null
         : (safeIndex < centerTabIndex ? safeIndex : safeIndex - 1);
-
-    final roleAccent = isDark ? c.primary : widget.user.role.color;
-    final roleBg = isDark
-        ? c.primarySoft
-        : widget.user.role.color.withValues(alpha: 0.1);
 
     return Scaffold(
       appBar: AppBar(
@@ -101,30 +100,53 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
           ],
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: roleBg,
-                borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
-              ),
-              child: Row(
+          ListenableBuilder(
+            listenable: widget.reportStore,
+            builder: (context, _) {
+              final unreadCount = widget.reportStore
+                  .unreadNotificationCountForRole(widget.user.role);
+              final pendingFlags = widget.reportStore.pendingFlagsCount;
+              return Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(widget.user.role.icon, size: 14, color: roleAccent),
-                  const SizedBox(width: 4),
-                  Text(
-                    widget.user.role.label,
-                    style: TextStyle(
-                      color: roleAccent,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                  if (widget.user.role == UserRole.operator)
+                    _AppBarBadgedIconButton(
+                      buttonKey: const ValueKey(
+                        'operator-open-moderation-button',
+                      ),
+                      tooltip: 'Antrean Moderasi',
+                      icon: Icons.shield_outlined,
+                      badgeCount: pendingFlags,
+                      badgeColor: c.danger,
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => OperatorModerationPage(
+                            store: widget.reportStore,
+                            currentUser: widget.user,
+                            authStore: widget.authStore,
+                          ),
+                        ),
+                      ),
+                    ),
+                  _AppBarBadgedIconButton(
+                    buttonKey: const ValueKey('role-notifications-button'),
+                    tooltip: 'Notifikasi',
+                    icon: Icons.notifications_none_rounded,
+                    badgeCount: unreadCount,
+                    badgeColor: c.primary,
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => NotificationPage(
+                          store: widget.reportStore,
+                          currentUser: widget.user,
+                          authStore: widget.authStore,
+                        ),
+                      ),
                     ),
                   ),
                 ],
-              ),
-            ),
+              );
+            },
           ),
           IconButton(
             key: const ValueKey('role-logout-button'),
@@ -239,9 +261,15 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
               'hasil penanganan lapangan.',
           store: widget.reportStore,
           accentColor: role.color,
+          currentUser: widget.user,
+          authStore: widget.authStore,
         ),
         _visitedTabs.contains(1)
-            ? OperatorMapTab(store: widget.reportStore)
+            ? OperatorMapTab(
+                store: widget.reportStore,
+                currentUser: widget.user,
+                authStore: widget.authStore,
+              )
             : const SizedBox.shrink(),
         _StatusFilteredReportsTab(
           title: 'Antrean Penugasan Petugas',
@@ -250,6 +278,8 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
               'lapangan menjadi Diproses.',
           store: widget.reportStore,
           statuses: const {ReportStatus.reported, ReportStatus.inProgress},
+          currentUser: widget.user,
+          authStore: widget.authStore,
         ),
         _StatusFilteredReportsTab(
           title: 'Verifikasi Bukti Lapangan',
@@ -262,6 +292,9 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
             ReportStatus.done,
             ReportStatus.cannotResolve,
           },
+          prioritizeAwaitingVerification: true,
+          currentUser: widget.user,
+          authStore: widget.authStore,
         ),
         _RoleProfileTab(
           user: widget.user,
@@ -309,14 +342,13 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
               'secara keseluruhan.',
           store: widget.reportStore,
           accentColor: role.color,
+          currentUser: widget.user,
+          authStore: widget.authStore,
         ),
-        _ReportsMonitorTab(
-          title: 'Antrean Moderasi & Pin Darurat',
-          subtitle:
-              'Soft-delete pelanggaran (<telah dihapus admin>) dan sematkan '
-              'laporan darurat. Status operasional akhir ditetapkan Operator.',
+        ModerationQueueView(
           store: widget.reportStore,
-          accentColor: role.color,
+          currentUser: widget.user,
+          authStore: widget.authStore,
         ),
         _AdminAccountsTab(authStore: widget.authStore),
         _RoleProfileTab(
@@ -363,61 +395,417 @@ class _RoleNavSpec {
   final String centerTooltip;
 }
 
-class _ReportsMonitorTab extends StatelessWidget {
+class _ReportsMonitorTab extends StatefulWidget {
   const _ReportsMonitorTab({
     required this.title,
     required this.subtitle,
     required this.store,
     required this.accentColor,
+    this.currentUser,
+    this.authStore,
   });
 
   final String title;
   final String subtitle;
   final CitizenStore store;
   final Color accentColor;
+  final AppUser? currentUser;
+  final AuthStore? authStore;
+
+  @override
+  State<_ReportsMonitorTab> createState() => _ReportsMonitorTabState();
+}
+
+class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
+  static const _distance = Distance();
+  static const _center = LatLng(
+    CitizenStore.defaultCenterLatitude,
+    CitizenStore.defaultCenterLongitude,
+  );
+  static const _pageSize = 6;
+  static const _categories = <String>[
+    'Semua',
+    'Jalan',
+    'Sampah',
+    'Banjir & Drainase',
+    'Lampu Jalan',
+    'Fasilitas Umum',
+    'Pohon Tumbang',
+  ];
+
+  final _searchController = TextEditingController();
+  String _category = 'Semua';
+  ReportStatus? _statusFilter;
+  double? _maxDistanceMeters;
+  String _sortBy = 'Terbaru';
+  int _visibleCount = _pageSize;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  bool get _hasActiveFilters =>
+      _statusFilter != null ||
+      _maxDistanceMeters != null ||
+      _sortBy != 'Terbaru';
+
+  double _distanceToReport(CityReport report) => _distance.as(
+    LengthUnit.Meter,
+    _center,
+    LatLng(report.latitude, report.longitude),
+  );
+
+  List<CityReport> _filteredReports() {
+    final query = _searchController.text.trim().toLowerCase();
+    final filtered = widget.store.reports.where((report) {
+      if (report.isDeleted) return false;
+      if (_category != 'Semua' && report.category != _category) return false;
+      if (_statusFilter != null && report.status != _statusFilter) return false;
+      if (_maxDistanceMeters != null &&
+          _distanceToReport(report) > _maxDistanceMeters!) {
+        return false;
+      }
+      if (query.isNotEmpty) {
+        final hay =
+            '${report.title} ${report.description} ${report.address} '
+                    '${report.category} ${report.shortCode} '
+                    '${report.assignment?.officerName ?? ''}'
+                .toLowerCase();
+        if (!hay.contains(query)) return false;
+      }
+      return true;
+    }).toList();
+
+    filtered.sort((a, b) {
+      if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+      return switch (_sortBy) {
+        'Terdekat' => _distanceToReport(a).compareTo(_distanceToReport(b)),
+        'Dukungan terbanyak' => b.votes.compareTo(a.votes),
+        'Keparahan tertinggi' => b.severity.compareTo(a.severity),
+        _ => b.createdAt.compareTo(a.createdAt),
+      };
+    });
+    return filtered;
+  }
+
+  void _selectMenuOption(String value) {
+    setState(() {
+      _visibleCount = _pageSize;
+      if (value == 'status:all') {
+        _statusFilter = null;
+      } else if (value.startsWith('status:')) {
+        final name = value.substring('status:'.length);
+        _statusFilter = ReportStatus.fromName(name);
+      } else if (value == 'dist:all') {
+        _maxDistanceMeters = null;
+      } else if (value.startsWith('dist:')) {
+        _maxDistanceMeters = double.tryParse(value.substring('dist:'.length));
+      } else if (value.startsWith('sort:')) {
+        _sortBy = value.substring('sort:'.length);
+      }
+    });
+  }
+
+  String _distanceLabel(double meters) => meters < 1000
+      ? '≤ ${meters.round()} m'
+      : '≤ ${(meters / 1000).toStringAsFixed(0)} km';
+
+  Future<void> _onRefresh() async {
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (mounted) {
+      setState(() => _visibleCount = _pageSize);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
-        final reports = store.reports;
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          itemCount: reports.isEmpty ? 2 : reports.length + 1,
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _RoleHeaderCard(
-                  title: title,
-                  subtitle: subtitle,
-                  accentColor: accentColor,
-                ),
-              );
-            }
-            if (reports.isEmpty) {
-              return const EmptyStateView(
-                icon: Icons.inbox_outlined,
-                title: 'Belum ada laporan',
-                message: 'Laporan masyarakat yang masuk akan tampil di sini.',
-              );
-            }
-            final report = reports[index - 1];
-            return ReportCard(
-              report: report,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => ReportDetailPage(
-                    store: store,
-                    reportId: report.id,
+    final c = KotaKuColors.of(context);
+    return Column(
+      children: [
+        Container(
+          color: c.surface,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('operator-feed-search'),
+                  controller: _searchController,
+                  onChanged: (_) => setState(() => _visibleCount = _pageSize),
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Cari laporan, jalan, atau petugas...',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    suffixIcon: _searchController.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Hapus pencarian',
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _visibleCount = _pageSize);
+                            },
+                            icon: const Icon(Icons.close_rounded),
+                          ),
                   ),
                 ),
               ),
-            );
-          },
-        );
-      },
+              const SizedBox(width: 8),
+              PopupMenuButton<String>(
+                key: const ValueKey('operator-feed-filter-menu'),
+                tooltip: 'Filter status, jarak & urutan',
+                onSelected: _selectMenuOption,
+                itemBuilder: (context) => [
+                  PopupMenuItem<String>(
+                    enabled: false,
+                    child: Text(
+                      'FILTER STATUS',
+                      style: TextStyle(
+                        color: c.textMuted,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'status:all',
+                    child: Text('Semua status'),
+                  ),
+                  for (final status in ReportStatus.values)
+                    PopupMenuItem(
+                      value: 'status:${status.name}',
+                      child: Text(status.label),
+                    ),
+                  const PopupMenuDivider(),
+                  PopupMenuItem<String>(
+                    enabled: false,
+                    child: Text(
+                      'FILTER JARAK',
+                      style: TextStyle(
+                        color: c.textMuted,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'dist:all',
+                    child: Text('Semua jarak'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'dist:500',
+                    child: Text('≤ 500 m'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'dist:1000',
+                    child: Text('≤ 1 km'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'dist:2000',
+                    child: Text('≤ 2 km'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'dist:5000',
+                    child: Text('≤ 5 km'),
+                  ),
+                  const PopupMenuDivider(),
+                  PopupMenuItem<String>(
+                    enabled: false,
+                    child: Text(
+                      'URUTKAN',
+                      style: TextStyle(
+                        color: c.textMuted,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'sort:Terbaru',
+                    child: Text('Terbaru'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'sort:Terdekat',
+                    child: Text('Terdekat'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'sort:Dukungan terbanyak',
+                    child: Text('Dukungan terbanyak'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'sort:Keparahan tertinggi',
+                    child: Text('Keparahan tertinggi'),
+                  ),
+                ],
+                child: Container(
+                  height: 44,
+                  width: 44,
+                  decoration: BoxDecoration(
+                    color: _hasActiveFilters ? c.primarySoft : c.surface,
+                    border: Border.all(
+                      color: _hasActiveFilters ? c.primary : c.border,
+                    ),
+                    borderRadius: BorderRadius.circular(
+                      KotaKuLayout.radiusButton,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.tune_rounded,
+                    color: _hasActiveFilters ? c.primary : c.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: c.surface,
+            border: Border(bottom: BorderSide(color: c.border, width: 1)),
+          ),
+          height: 46,
+          child: ListView.separated(
+            key: const ValueKey('operator-feed-category-list'),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            scrollDirection: Axis.horizontal,
+            itemCount: _categories.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final item = _categories[index];
+              final selected = _category == item;
+              return ChoiceChip(
+                key: ValueKey('operator-feed-cat-$item'),
+                label: Text(item),
+                selected: selected,
+                onSelected: (_) => setState(() {
+                  _category = item;
+                  _visibleCount = _pageSize;
+                }),
+                showCheckmark: false,
+                selectedColor: c.primarySoft,
+                backgroundColor: c.surfaceSubtle,
+                side: BorderSide(
+                  color: selected ? c.primary : Colors.transparent,
+                ),
+                labelStyle: TextStyle(
+                  color: selected ? c.primary : c.textSecondary,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  fontSize: 12,
+                ),
+              );
+            },
+          ),
+        ),
+        if (_hasActiveFilters)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (_statusFilter != null)
+                  InputChip(
+                    label: Text('Status: ${_statusFilter!.label}'),
+                    onDeleted: () => setState(() => _statusFilter = null),
+                  ),
+                if (_maxDistanceMeters != null)
+                  InputChip(
+                    label: Text('Jarak: ${_distanceLabel(_maxDistanceMeters!)}'),
+                    onDeleted: () => setState(() => _maxDistanceMeters = null),
+                  ),
+                if (_sortBy != 'Terbaru')
+                  InputChip(
+                    label: Text('Urut: $_sortBy'),
+                    onDeleted: () => setState(() => _sortBy = 'Terbaru'),
+                  ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: ListenableBuilder(
+            listenable: widget.store,
+            builder: (context, _) {
+              final allMatched = _filteredReports();
+              final shownCount = allMatched.length < _visibleCount
+                  ? allMatched.length
+                  : _visibleCount;
+              final hasMore = allMatched.length > shownCount;
+              final remaining = allMatched.length - shownCount;
+
+              return RefreshIndicator(
+                color: c.primary,
+                onRefresh: _onRefresh,
+                child: ListView.builder(
+                  key: const ValueKey('operator-feed-list'),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                  itemCount: allMatched.isEmpty
+                      ? 2
+                      : shownCount + 1 + (hasMore ? 1 : 0),
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _RoleHeaderCard(
+                          title: widget.title,
+                          subtitle:
+                              '${widget.subtitle} (${allMatched.length} laporan)',
+                          accentColor: widget.accentColor,
+                        ),
+                      );
+                    }
+                    if (allMatched.isEmpty) {
+                      return const EmptyStateView(
+                        icon: Icons.search_off_rounded,
+                        title: 'Laporan tidak ditemukan',
+                        message:
+                            'Ubah kata kunci pencarian atau reset filter kategori/status/jarak.',
+                      );
+                    }
+                    if (hasMore && index == shownCount + 1) {
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('operator-feed-load-more'),
+                          onPressed: () =>
+                              setState(() => _visibleCount += _pageSize),
+                          icon: const Icon(Icons.expand_more_rounded),
+                          label: Text(
+                            'Muat lebih banyak ($remaining tersisa)',
+                          ),
+                        ),
+                      );
+                    }
+                    final report = allMatched[index - 1];
+                    return ReportCard(
+                      report: report,
+                      distanceMeters: _distanceToReport(report),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ReportDetailPage(
+                            store: widget.store,
+                            reportId: report.id,
+                            currentUser: widget.currentUser,
+                            availableOfficers:
+                                widget.authStore?.activeOfficers ?? const [],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -428,12 +816,18 @@ class _StatusFilteredReportsTab extends StatelessWidget {
     required this.subtitle,
     required this.store,
     required this.statuses,
+    this.prioritizeAwaitingVerification = false,
+    this.currentUser,
+    this.authStore,
   });
 
   final String title;
   final String subtitle;
   final CitizenStore store;
   final Set<ReportStatus> statuses;
+  final bool prioritizeAwaitingVerification;
+  final AppUser? currentUser;
+  final AuthStore? authStore;
 
   @override
   Widget build(BuildContext context) {
@@ -444,6 +838,16 @@ class _StatusFilteredReportsTab extends StatelessWidget {
         final filtered = store.reports
             .where((report) => statuses.contains(report.status))
             .toList();
+        if (prioritizeAwaitingVerification) {
+          filtered.sort((a, b) {
+            final aWaiting =
+                a.assignment?.status == AssignmentStatus.awaitingVerification;
+            final bWaiting =
+                b.assignment?.status == AssignmentStatus.awaitingVerification;
+            if (aWaiting != bWaiting) return aWaiting ? -1 : 1;
+            return b.createdAt.compareTo(a.createdAt);
+          });
+        }
         return ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           itemCount: filtered.isEmpty ? 2 : filtered.length + 1,
@@ -466,16 +870,82 @@ class _StatusFilteredReportsTab extends StatelessWidget {
               );
             }
             final report = filtered[index - 1];
-            return ReportCard(
-              report: report,
-              onTap: () => Navigator.of(context).push(
+            final operatorUser = currentUser;
+            final isOperator =
+                operatorUser?.role == UserRole.operator &&
+                !(operatorUser?.isSuspended ?? true);
+            final assignment = report.assignment;
+            final canAssign =
+                isOperator &&
+                (report.status == ReportStatus.reported ||
+                    (report.status == ReportStatus.inProgress &&
+                        (assignment == null ||
+                            assignment.status ==
+                                AssignmentStatus.pendingAcceptance)));
+            final isAwaitingVerification =
+                isOperator &&
+                assignment?.status == AssignmentStatus.awaitingVerification;
+
+            void openDetail() {
+              Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => ReportDetailPage(
                     store: store,
                     reportId: report.id,
+                    currentUser: currentUser,
+                    availableOfficers: authStore?.activeOfficers ?? const [],
                   ),
                 ),
-              ),
+              );
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ReportCard(report: report, onTap: openDetail),
+                if (prioritizeAwaitingVerification && isAwaitingVerification)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: FilledButton.icon(
+                      key: ValueKey('queue-verify-${report.id}'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => OperatorVerificationPage(
+                            store: store,
+                            reportId: report.id,
+                            operatorUser: operatorUser!,
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.fact_check_outlined, size: 18),
+                      label: const Text('Verifikasi & Ubah Status'),
+                    ),
+                  )
+                else if (!prioritizeAwaitingVerification && canAssign)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: FilledButton.icon(
+                      key: ValueKey('queue-assign-${report.id}'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => OperatorAssignmentPage(
+                            store: store,
+                            reportId: report.id,
+                            operatorUser: operatorUser!,
+                            availableOfficers:
+                                authStore?.activeOfficers ?? const [],
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.assignment_ind_outlined, size: 18),
+                      label: Text(
+                        assignment == null
+                            ? 'Tugaskan ke Petugas'
+                            : 'Ubah Penugasan Petugas',
+                      ),
+                    ),
+                  ),
+              ],
             );
           },
         );
@@ -593,73 +1063,64 @@ class _AdminStatsTab extends StatelessWidget {
               value: '${authStore.allUsers.length}',
               color: isDark ? c.primary : UserRole.admin.color,
             ),
-            const SizedBox(height: 14),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.cloud_upload_outlined,
-                          color: isDark ? c.primary : UserRole.admin.color,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Sinkronisasi Seed Data ke Firestore',
-                          style: TextStyle(
-                            color: c.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Unggah 17 akun demo (4 peran) dan 9 laporan warga sekaligus ke Cloud Firestore.',
-                      style: TextStyle(color: c.textSecondary, fontSize: 12),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        icon: const Icon(Icons.cloud_upload_rounded, size: 18),
-                        label: const Text('Unggah Seed Data (Akun & Laporan)'),
-                        onPressed: () async {
-                          try {
-                            final result = await store.seedDemoDataToFirestore(
-                              isAdmin: true,
-                            );
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Berhasil mengunggah ${result.users} akun user dan ${result.reports} laporan ke Cloud Firestore.',
-                                ),
-                              ),
-                            );
-                          } catch (e) {
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Gagal mengunggah seed data: $e'),
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ],
         );
       },
+    );
+  }
+}
+
+class _AppBarBadgedIconButton extends StatelessWidget {
+  const _AppBarBadgedIconButton({
+    required this.buttonKey,
+    required this.tooltip,
+    required this.icon,
+    required this.badgeCount,
+    required this.badgeColor,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final String tooltip;
+  final IconData icon;
+  final int badgeCount;
+  final Color badgeColor;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        IconButton(
+          key: buttonKey,
+          tooltip: tooltip,
+          onPressed: onPressed,
+          icon: Icon(icon),
+        ),
+        if (badgeCount > 0)
+          Positioned(
+            top: 8,
+            right: 8,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: badgeColor,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  badgeCount > 9 ? '9+' : '$badgeCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

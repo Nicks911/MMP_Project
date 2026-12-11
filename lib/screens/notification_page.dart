@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../app/design_tokens.dart';
+import '../models/app_user.dart';
+import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
 import '../widgets/empty_state_view.dart';
 import 'report_detail_page.dart';
@@ -10,28 +12,38 @@ import 'report_detail_page.dart';
 /// - Vertical list with 1 px dividers
 /// - Unread items have a teal 8 dp dot on the left & `#E6F4F4` subtle background
 /// - Icon type, 2-line text, timestamp
-/// - Tapping directly opens ReportDetailPage
+/// - Tapping directly opens ReportDetailPage (passing role context for Operator)
 class NotificationPage extends StatelessWidget {
-  const NotificationPage({super.key, required this.store});
+  const NotificationPage({
+    super.key,
+    required this.store,
+    this.currentUser,
+    this.authStore,
+  });
 
   final CitizenStore store;
+  final AppUser? currentUser;
+  final AuthStore? authStore;
 
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
+    final role = currentUser?.role;
 
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        final notifications = store.notifications;
+        final notifications = store.notificationsForRole(role);
+        final unreadCount = store.unreadNotificationCountForRole(role);
 
         return Scaffold(
           appBar: AppBar(
             title: const Text('Notifikasi'),
             actions: [
-              if (store.unreadNotificationCount > 0)
+              if (unreadCount > 0)
                 TextButton(
-                  onPressed: store.markAllNotificationsAsRead,
+                  key: const ValueKey('notifications-mark-all-read'),
+                  onPressed: () => store.markAllNotificationsAsRead(role: role),
                   child: const Text('Tandai semua dibaca'),
                 ),
             ],
@@ -41,7 +53,7 @@ class NotificationPage extends StatelessWidget {
                   icon: Icons.notifications_none_rounded,
                   title: 'Belum ada notifikasi',
                   message:
-                      'Pembaruan status laporan dan komentar akan tampil di sini.',
+                      'Pembaruan status laporan, penugasan, bukti lapangan, dan moderasi akan tampil di sini.',
                 )
               : ListView.separated(
                   itemCount: notifications.length,
@@ -57,6 +69,9 @@ class NotificationPage extends StatelessWidget {
                             builder: (_) => ReportDetailPage(
                               store: store,
                               reportId: item.reportId,
+                              currentUser: currentUser,
+                              availableOfficers:
+                                  authStore?.activeOfficers ?? const [],
                             ),
                           ),
                         );
