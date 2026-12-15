@@ -5,13 +5,15 @@ abstract final class KotaKuLayout {
   static const double gridUnit = 4;
   static const double screenPaddingX = 16;
   static const double sectionGap = 20;
-  static const double cardPadding = 12;
-  static const double cardGap = 10;
-  static const double radiusCard = 12;
+  static const double cardPadding = 14;
+  static const double cardGap = 12;
+  static const double radiusCard = 14;
   static const double radiusButton = 10;
   static const double radiusChip = 8;
   static const double radiusInput = 10;
   static const double minTouchTarget = 48;
+  static const double forumMaxWidth = 680;
+  static const String fontPrimary = 'PlusJakartaSans';
 }
 
 /// Semantic Light & Dark color tokens from `design.md` Section 2.
@@ -192,54 +194,66 @@ ThemeData buildKotaKuTheme(Brightness brightness) {
 
   final textTheme = TextTheme(
     titleLarge: TextStyle(
+      fontFamily: KotaKuLayout.fontPrimary,
       fontSize: 20,
-      fontWeight: FontWeight.w600,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.25,
       height: 1.3,
       color: c.textPrimary,
     ),
     titleMedium: TextStyle(
+      fontFamily: KotaKuLayout.fontPrimary,
       fontSize: 16,
       fontWeight: FontWeight.w600,
+      letterSpacing: -0.2,
       height: 1.35,
       color: c.textPrimary,
     ),
     titleSmall: TextStyle(
+      fontFamily: KotaKuLayout.fontPrimary,
       fontSize: 15,
       fontWeight: FontWeight.w600,
+      letterSpacing: -0.15,
       height: 1.35,
       color: c.textPrimary,
     ),
     bodyLarge: TextStyle(
+      fontFamily: KotaKuLayout.fontPrimary,
       fontSize: 14,
       fontWeight: FontWeight.w400,
       height: 1.5,
       color: c.textPrimary,
     ),
     bodyMedium: TextStyle(
+      fontFamily: KotaKuLayout.fontPrimary,
       fontSize: 14,
       fontWeight: FontWeight.w400,
       height: 1.5,
       color: c.textPrimary,
     ),
     bodySmall: TextStyle(
+      fontFamily: KotaKuLayout.fontPrimary,
       fontSize: 12,
       fontWeight: FontWeight.w400,
       height: 1.35,
       color: c.textMuted,
     ),
     labelLarge: TextStyle(
+      fontFamily: KotaKuLayout.fontPrimary,
       fontSize: 14,
       fontWeight: FontWeight.w600,
       height: 1.3,
       color: c.textPrimary,
     ),
     labelMedium: TextStyle(
+      fontFamily: KotaKuLayout.fontPrimary,
       fontSize: 13,
       fontWeight: FontWeight.w500,
       height: 1.3,
       color: c.textSecondary,
     ),
     labelSmall: TextStyle(
+      fontFamily: KotaKuLayout.fontPrimary,
       fontSize: 12,
       fontWeight: FontWeight.w500,
       height: 1.35,
@@ -250,6 +264,7 @@ ThemeData buildKotaKuTheme(Brightness brightness) {
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
+    fontFamily: KotaKuLayout.fontPrimary,
     colorScheme: colorScheme,
     scaffoldBackgroundColor: c.background,
     textTheme: textTheme,
@@ -263,8 +278,10 @@ ThemeData buildKotaKuTheme(Brightness brightness) {
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
       titleTextStyle: TextStyle(
+        fontFamily: KotaKuLayout.fontPrimary,
         fontSize: 20,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.25,
         height: 1.3,
         color: c.textPrimary,
       ),

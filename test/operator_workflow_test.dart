@@ -54,6 +54,11 @@ const _wargaUser = AppUser(
 );
 
 Future<void> _loginOperator(WidgetTester tester) async {
+  final guestLogin = find.byKey(const ValueKey('guest-login-button'));
+  if (guestLogin.evaluate().isNotEmpty) {
+    await tester.tap(guestLogin);
+    await tester.pumpAndSettle();
+  }
   await tester.enterText(
     find.byKey(const ValueKey('login-email-input')),
     'operator@kotaku.id',

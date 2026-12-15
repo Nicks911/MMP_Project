@@ -31,12 +31,14 @@ class ReportDetailPage extends StatefulWidget {
     required this.reportId,
     this.currentUser,
     this.availableOfficers = const [],
+    this.onRequestLogin,
   });
 
   final CitizenStore store;
   final String reportId;
   final AppUser? currentUser;
   final List<AppUser> availableOfficers;
+  final VoidCallback? onRequestLogin;
 
   @override
   State<ReportDetailPage> createState() => _ReportDetailPageState();
@@ -44,6 +46,9 @@ class ReportDetailPage extends StatefulWidget {
 
 class _ReportDetailPageState extends State<ReportDetailPage> {
   final _commentController = TextEditingController();
+
+  bool get _isGuest =>
+      (widget.currentUser?.isGuest ?? false) || widget.store.isGuest;
 
   @override
   void initState() {
@@ -85,14 +90,15 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                 tooltip: 'Opsi lainnya',
                 onSelected: (action) => _handleMenuAction(action, report),
                 itemBuilder: (context) => [
-                  const PopupMenuItem(
-                    value: 'flag',
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.flag_outlined),
-                      title: Text('Laporkan konten'),
+                  if (!_isGuest)
+                    const PopupMenuItem(
+                      value: 'flag',
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.flag_outlined),
+                        title: Text('Laporkan konten'),
+                      ),
                     ),
-                  ),
                   const PopupMenuItem(
                     value: 'pdf',
                     child: ListTile(
@@ -101,7 +107,8 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                       title: Text('Ekspor PDF'),
                     ),
                   ),
-                  if (report.isMine &&
+                  if (!_isGuest &&
+                      report.isMine &&
                       report.status == ReportStatus.reported &&
                       report.effectiveCommentsCount == 0)
                     PopupMenuItem(
@@ -118,8 +125,9 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                         ),
                       ),
                     ),
-                  if (report.status == ReportStatus.done ||
-                      report.status == ReportStatus.cannotResolve)
+                  if (!_isGuest &&
+                      (report.status == ReportStatus.done ||
+                          report.status == ReportStatus.cannotResolve))
                     const PopupMenuItem(
                       value: 'appeal',
                       child: ListTile(
@@ -260,7 +268,8 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                         children: [
                           Expanded(
                             child: OutlinedButton.icon(
-                              onPressed: report.isMine
+                              key: const ValueKey('detail-upvote-button'),
+                              onPressed: (_isGuest || report.isMine)
                                   ? null
                                   : () => widget.store.toggleUpvote(report.id),
                               style: OutlinedButton.styleFrom(
@@ -285,12 +294,14 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                               label: Text('Dukung (${report.votes})'),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          OutlinedButton.icon(
-                            onPressed: () => _showFlagDialog(report),
-                            icon: const Icon(Icons.flag_outlined, size: 18),
-                            label: const Text('Flag'),
-                          ),
+                          if (!_isGuest) ...[
+                            const SizedBox(width: 10),
+                            OutlinedButton.icon(
+                              onPressed: () => _showFlagDialog(report),
+                              icon: const Icon(Icons.flag_outlined, size: 18),
+                              label: const Text('Flag'),
+                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: KotaKuLayout.sectionGap),
@@ -363,42 +374,88 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                           ),
                         ),
                       const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              key: const ValueKey('comment-input'),
-                              controller: _commentController,
-                              minLines: 1,
-                              maxLines: 3,
-                              maxLength: 300,
-                              textCapitalization: TextCapitalization.sentences,
-                              decoration: const InputDecoration(
-                                hintText: 'Tulis komentar...',
-                                counterText: '',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            height: 48,
-                            width: 48,
-                            child: IconButton.filled(
-                              tooltip: 'Kirim komentar',
-                              style: IconButton.styleFrom(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    KotaKuLayout.radiusButton,
+                      if (_isGuest)
+                        Card(
+                          key: const ValueKey('guest-comment-gate'),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 20,
+                                  color: c.primary,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'Masuk untuk mendukung laporan, menulis komentar, atau membalas diskusi.',
+                                    style: TextStyle(
+                                      color: c.textSecondary,
+                                      fontSize: 13,
+                                      height: 1.35,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              onPressed: _sendComment,
-                              icon: const Icon(Icons.send_rounded, size: 20),
+                                if (widget.onRequestLogin != null) ...[
+                                  const SizedBox(width: 8),
+                                  FilledButton(
+                                    key: const ValueKey(
+                                      'detail-guest-login-button',
+                                    ),
+                                    onPressed: widget.onRequestLogin,
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(0, 38),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 8,
+                                      ),
+                                    ),
+                                    child: const Text('Masuk'),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        )
+                      else
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                key: const ValueKey('comment-input'),
+                                controller: _commentController,
+                                minLines: 1,
+                                maxLines: 3,
+                                maxLength: 300,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                decoration: const InputDecoration(
+                                  hintText: 'Tulis komentar...',
+                                  counterText: '',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              height: 48,
+                              width: 48,
+                              child: IconButton.filled(
+                                tooltip: 'Kirim komentar',
+                                style: IconButton.styleFrom(
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(
+                                      KotaKuLayout.radiusButton,
+                                    ),
+                                  ),
+                                ),
+                                onPressed: _sendComment,
+                                icon: const Icon(Icons.send_rounded, size: 20),
+                              ),
+                            ),
+                          ],
+                        ),
                     ],
                   ),
                 ),
@@ -423,6 +480,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
   }
 
   void _sendComment() {
+    if (_isGuest) return;
     final message = _commentController.text.trim();
     if (message.isEmpty) return;
     if (message.length > 300) {
@@ -472,6 +530,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
   }
 
   Future<void> _showFlagDialog(CityReport report) async {
+    if (_isGuest) return;
     String reason = 'Spam';
     final selected = await showDialog<String>(
       context: context,

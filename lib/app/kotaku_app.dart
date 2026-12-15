@@ -33,6 +33,7 @@ class _KotaKuAppState extends State<KotaKuApp> {
   late bool _ownsAuthStore;
   late final CitizenStore _citizenStore;
   ThemeMode _themeMode = ThemeMode.system;
+  bool _showingLogin = false;
 
   bool get _firebaseEnabled => widget.useFirebase ?? Firebase.apps.isNotEmpty;
 
@@ -78,20 +79,40 @@ class _KotaKuAppState extends State<KotaKuApp> {
 
   void _syncActiveUser() {
     final user = _authStore.currentUser;
-    if (user != null) {
+    if (user != null && !user.isSuspended) {
+      _showingLogin = false;
       _citizenStore.syncSession(
         userId: user.id,
         userName: user.name,
         userPhotoUrl: user.photoUrl,
         firebaseSession: _authStore.isFirebaseSession,
+        isGuest: false,
       );
     } else {
       _citizenStore.syncSession(
         userId: '',
-        userName: 'Rina Pratama',
+        userName: AppUser.guest.name,
         userPhotoUrl: null,
         firebaseSession: false,
+        isGuest: true,
       );
+    }
+  }
+
+  void _openLogin() {
+    if (_showingLogin) return;
+    setState(() => _showingLogin = true);
+  }
+
+  void _continueAsGuest() {
+    if (!_showingLogin) return;
+    setState(() => _showingLogin = false);
+  }
+
+  void _handleLogout() {
+    _authStore.logout();
+    if (!_showingLogin) {
+      setState(() => _showingLogin = true);
     }
   }
 
@@ -113,7 +134,22 @@ class _KotaKuAppState extends State<KotaKuApp> {
         builder: (context, _) {
           final user = _authStore.currentUser;
           if (user == null || user.isSuspended) {
-            return LoginPage(authStore: _authStore);
+            if (_showingLogin || (user?.isSuspended ?? false)) {
+              return LoginPage(
+                authStore: _authStore,
+                onContinueAsGuest: _continueAsGuest,
+              );
+            }
+            return CitizenShell(
+              key: const ValueKey('citizen-shell-guest'),
+              store: _citizenStore,
+              user: AppUser.guest,
+              authStore: _authStore,
+              themeMode: _themeMode,
+              onThemeModeChanged: _setThemeMode,
+              onLogout: _handleLogout,
+              onRequestLogin: _openLogin,
+            );
           }
 
           if (user.role == UserRole.warga) {
@@ -124,7 +160,8 @@ class _KotaKuAppState extends State<KotaKuApp> {
               authStore: _authStore,
               themeMode: _themeMode,
               onThemeModeChanged: _setThemeMode,
-              onLogout: _authStore.logout,
+              onLogout: _handleLogout,
+              onRequestLogin: _openLogin,
             );
           }
 
@@ -135,7 +172,7 @@ class _KotaKuAppState extends State<KotaKuApp> {
             reportStore: _citizenStore,
             themeMode: _themeMode,
             onThemeModeChanged: _setThemeMode,
-            onLogout: _authStore.logout,
+            onLogout: _handleLogout,
           );
         },
       ),

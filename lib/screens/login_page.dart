@@ -16,10 +16,12 @@ class LoginPage extends StatefulWidget {
     super.key,
     required this.authStore,
     this.showDemoCredentials = kDebugMode,
+    this.onContinueAsGuest,
   });
 
   final AuthStore authStore;
   final bool showDemoCredentials;
+  final VoidCallback? onContinueAsGuest;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -508,6 +510,22 @@ class _LoginPageState extends State<LoginPage> {
                                   ),
                                 ],
                               ),
+                              if (widget.onContinueAsGuest != null) ...[
+                                const SizedBox(height: 2),
+                                TextButton.icon(
+                                  key: const ValueKey(
+                                    'login-continue-guest-button',
+                                  ),
+                                  onPressed: _isBusy
+                                      ? null
+                                      : widget.onContinueAsGuest,
+                                  icon: const Icon(
+                                    Icons.visibility_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Lanjut sebagai Tamu'),
+                                ),
+                              ],
                               const SizedBox(height: 4),
                               const AuthSecurityFooter(),
                             ],

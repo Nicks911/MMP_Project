@@ -434,6 +434,7 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
   ];
 
   final _searchController = TextEditingController();
+  final _scrollController = ScrollController();
   String _category = 'Semua';
   ReportStatus? _statusFilter;
   double? _maxDistanceMeters;
@@ -443,7 +444,14 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
   @override
   void dispose() {
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _resetScrollToTop() {
+    if (_scrollController.hasClients && _scrollController.offset > 0) {
+      _scrollController.jumpTo(0);
+    }
   }
 
   bool get _hasActiveFilters =>
@@ -506,6 +514,7 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
         _sortBy = value.substring('sort:'.length);
       }
     });
+    _resetScrollToTop();
   }
 
   String _distanceLabel(double meters) => meters < 1000
@@ -533,7 +542,10 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
                 child: TextField(
                   key: const ValueKey('operator-feed-search'),
                   controller: _searchController,
-                  onChanged: (_) => setState(() => _visibleCount = _pageSize),
+                  onChanged: (_) {
+                    setState(() => _visibleCount = _pageSize);
+                    _resetScrollToTop();
+                  },
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
                     hintText: 'Cari laporan, jalan, atau petugas...',
@@ -683,10 +695,13 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
                 key: ValueKey('operator-feed-cat-$item'),
                 label: Text(item),
                 selected: selected,
-                onSelected: (_) => setState(() {
-                  _category = item;
-                  _visibleCount = _pageSize;
-                }),
+                onSelected: (_) {
+                  setState(() {
+                    _category = item;
+                    _visibleCount = _pageSize;
+                  });
+                  _resetScrollToTop();
+                },
                 showCheckmark: false,
                 selectedColor: c.primarySoft,
                 backgroundColor: c.surfaceSubtle,
@@ -744,6 +759,7 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
                 onRefresh: _onRefresh,
                 child: ListView.builder(
                   key: const ValueKey('operator-feed-list'),
+                  controller: _scrollController,
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                   itemCount: allMatched.isEmpty

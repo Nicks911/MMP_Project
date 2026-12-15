@@ -8,13 +8,23 @@ import 'package:mmp_project/screens/login_page.dart';
 import 'package:mmp_project/screens/report_detail_page.dart';
 import 'package:mmp_project/screens/role_dashboard_shell.dart';
 import 'package:mmp_project/state/auth_store.dart';
+import 'package:mmp_project/state/citizen_store.dart';
 import 'package:mmp_project/widgets/report_card.dart';
+
+Future<void> _openLoginFromGuestIfNeeded(WidgetTester tester) async {
+  final guestLogin = find.byKey(const ValueKey('guest-login-button'));
+  if (guestLogin.evaluate().isNotEmpty) {
+    await tester.tap(guestLogin);
+    await tester.pumpAndSettle();
+  }
+}
 
 Future<void> _loginWithCredentials(
   WidgetTester tester, {
   required String email,
   required String password,
 }) async {
+  await _openLoginFromGuestIfNeeded(tester);
   await tester.enterText(find.byKey(const ValueKey('login-email-input')), email);
   await tester.enterText(
     find.byKey(const ValueKey('login-password-input')),
@@ -27,22 +37,73 @@ Future<void> _loginWithCredentials(
 }
 
 void main() {
-  testWidgets('app opens login page with temporary role credentials before dashboard', (
-    tester,
-  ) async {
-    final authStore = AuthStore(hashIterations: 100);
-    await tester.pumpWidget(KotaKuApp(authStore: authStore));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'app starts in guest mode when unauthenticated and allows viewing reports and map only',
+    (tester) async {
+      final authStore = AuthStore(hashIterations: 100);
+      await tester.pumpWidget(KotaKuApp(authStore: authStore));
+      await tester.pumpAndSettle();
 
-    expect(find.byType(LoginPage), findsOneWidget);
-    expect(find.byType(CitizenShell), findsNothing);
-    expect(find.byKey(const ValueKey('demo-credentials-card')), findsOneWidget);
-    expect(find.text('warga@kotaku.id'), findsOneWidget);
-    expect(find.text('operator@kotaku.id'), findsOneWidget);
-    expect(find.text('petugas@kotaku.id'), findsOneWidget);
-    expect(find.text('admin@kotaku.id'), findsOneWidget);
-    authStore.dispose();
-  });
+      // Starts directly as Guest on CitizenShell
+      expect(find.byKey(const ValueKey('citizen-shell-guest')), findsOneWidget);
+      expect(find.byType(LoginPage), findsNothing);
+      expect(find.byKey(const ValueKey('guest-mode-banner')), findsOneWidget);
+      expect(find.byKey(const ValueKey('guest-login-button')), findsOneWidget);
+      expect(find.byType(ReportCard), findsAtLeastNWidgets(1));
+
+      // Guest bottom navigation only exposes Beranda & Peta (no Asisten, Profil, or Buat Laporan)
+      expect(find.byKey(const ValueKey('citizen-nav-home')), findsOneWidget);
+      expect(find.byKey(const ValueKey('citizen-nav-map')), findsOneWidget);
+      expect(find.byKey(const ValueKey('citizen-nav-assistant')), findsNothing);
+      expect(find.byKey(const ValueKey('citizen-nav-profile')), findsNothing);
+      expect(find.byKey(const ValueKey('create-report')), findsNothing);
+      expect(find.byKey(const ValueKey('forum-quick-composer')), findsNothing);
+
+      // Guest cannot upvote or comment inside ReportDetailPage
+      final firstCard = find.byType(ReportCard).first;
+      await tester.ensureVisible(firstCard);
+      await tester.tap(firstCard);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReportDetailPage), findsOneWidget);
+      final upvoteButton = tester.widget<OutlinedButton>(
+        find.byKey(const ValueKey('detail-upvote-button')),
+      );
+      expect(upvoteButton.onPressed, isNull);
+      expect(find.byKey(const ValueKey('comment-input')), findsNothing);
+      expect(find.byKey(const ValueKey('guest-comment-gate')), findsOneWidget);
+
+      // Tapping Masuk from detail page opens LoginPage with demo credentials & Continue as Guest
+      final detailLogin = find.byKey(const ValueKey('detail-guest-login-button'));
+      await tester.scrollUntilVisible(
+        detailLogin,
+        300,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(detailLogin);
+      await tester.pumpAndSettle();
+      await tester.tap(detailLogin);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect(find.byKey(const ValueKey('demo-credentials-card')), findsOneWidget);
+      expect(find.text('warga@kotaku.id'), findsOneWidget);
+      expect(find.text('operator@kotaku.id'), findsOneWidget);
+      expect(find.text('petugas@kotaku.id'), findsOneWidget);
+      expect(find.text('admin@kotaku.id'), findsOneWidget);
+
+      // Can return to Guest mode from LoginPage
+      final continueGuest = find.byKey(
+        const ValueKey('login-continue-guest-button'),
+      );
+      await tester.ensureVisible(continueGuest);
+      await tester.tap(continueGuest);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('citizen-shell-guest')), findsOneWidget);
+      authStore.dispose();
+    },
+  );
 
   testWidgets('citizen logs in, switches to their reports, and can log out', (
     tester,
@@ -209,7 +270,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('citizen-shell-guest')), findsOneWidget);
 
+    await _openLoginFromGuestIfNeeded(tester);
     expect(tester.takeException(), isNull);
     expect(find.byType(LoginPage), findsOneWidget);
     authStore.dispose();
@@ -255,6 +319,7 @@ void main() {
     final authStore = AuthStore(hashIterations: 100);
     await tester.pumpWidget(KotaKuApp(authStore: authStore));
     await tester.pumpAndSettle();
+    await _openLoginFromGuestIfNeeded(tester);
 
     final openRegister = find.byKey(const ValueKey('open-register-button'));
     await tester.ensureVisible(openRegister);
@@ -362,6 +427,7 @@ void main() {
 
     await tester.pumpWidget(KotaKuApp(authStore: authStore));
     await tester.pumpAndSettle();
+    await _openLoginFromGuestIfNeeded(tester);
 
     final googleBtn = find.byKey(const ValueKey('login-google-button'));
     await tester.ensureVisible(googleBtn);
@@ -379,5 +445,49 @@ void main() {
 
     expect(find.byType(CitizenShell), findsOneWidget);
     authStore.dispose();
+  });
+
+  test('CitizenStore blocks upvote, comment, and report submission in guest mode', () async {
+    final store = CitizenStore();
+    store.syncSession(
+      userId: '',
+      userName: AppUser.guest.name,
+      firebaseSession: false,
+      isGuest: true,
+    );
+
+    final target = store.reportById('report-2')!;
+    final initialVotes = target.votes;
+    final initialComments = target.comments.length;
+    final initialTotal = store.reports.length;
+
+    // Guest has no owned reports
+    expect(store.myReports, isEmpty);
+
+    // Upvote is blocked
+    store.toggleUpvote(target.id);
+    expect(store.reportById(target.id)!.votes, initialVotes);
+    expect(store.reportById(target.id)!.isUpvoted, isFalse);
+
+    // Comment is blocked
+    store.addComment(target.id, 'Komentar dari tamu');
+    expect(store.reportById(target.id)!.comments.length, initialComments);
+
+    // Report creation is blocked
+    final submitResult = await store.submitReportAsync(
+      title: 'Laporan Tamu',
+      description: 'Tidak boleh tersimpan',
+      category: 'Jalan',
+      address: 'Jl. Merdeka',
+      latitude: -6.9147,
+      longitude: 107.6098,
+      photoPath: '',
+      isAnonymous: false,
+      severity: 3,
+    );
+    expect(submitResult.success, isFalse);
+    expect(store.reports.length, initialTotal);
+
+    store.dispose();
   });
 }

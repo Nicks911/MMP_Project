@@ -164,6 +164,7 @@ class CitizenStore extends ChangeNotifier {
   String _activeUserName;
   String _activeUserId;
   String? _activeUserPhotoUrl;
+  bool _isGuest = false;
   bool _firebaseSession = false;
   bool _hasAutoSeeded = false;
   bool _disposed = false;
@@ -180,6 +181,7 @@ class CitizenStore extends ChangeNotifier {
   String get activeUserName => _activeUserName;
   String get activeUserId => _activeUserId;
   String? get activeUserPhotoUrl => _activeUserPhotoUrl;
+  bool get isGuest => _isGuest;
   bool get isFirebaseSession => _firebaseSession;
   bool get isOffline => _isOffline;
   int get pendingSyncCount => _pendingSyncReports.length;
@@ -297,12 +299,16 @@ class CitizenStore extends ChangeNotifier {
     required String userName,
     required bool firebaseSession,
     String? userPhotoUrl,
+    bool isGuest = false,
   }) {
     final sessionChanged =
-        _firebaseSession != firebaseSession || _activeUserId != userId;
+        _firebaseSession != firebaseSession ||
+        _activeUserId != userId ||
+        _isGuest != isGuest;
     _activeUserId = userId;
     _activeUserName = userName;
     _activeUserPhotoUrl = userPhotoUrl;
+    _isGuest = isGuest;
 
     if (!sessionChanged) {
       notifyListeners();
@@ -312,7 +318,8 @@ class CitizenStore extends ChangeNotifier {
     final wasFirebaseSession = _firebaseSession;
     _reportsSub?.cancel();
     _reportsSub = null;
-    _firebaseSession = firebaseSession && _useFirebase && _repository != null;
+    _firebaseSession =
+        !isGuest && firebaseSession && _useFirebase && _repository != null;
 
     if (_firebaseSession && !_hasAutoSeeded) {
       _hasAutoSeeded = true;
@@ -327,7 +334,15 @@ class CitizenStore extends ChangeNotifier {
         _commentsByReport.clear();
         _upvotedReportIds.clear();
         _checkedUpvoteReportIds.clear();
-      } else if (userId.isNotEmpty) {
+      }
+      if (isGuest || userId.isEmpty) {
+        for (var i = 0; i < _reports.length; i++) {
+          final report = _reports[i];
+          if (report.isMine || report.isUpvoted) {
+            _reports[i] = report.copyWith(isMine: false, isUpvoted: false);
+          }
+        }
+      } else {
         for (var i = 0; i < _reports.length; i++) {
           final report = _reports[i];
           final shouldBeMine = report.authorId == userId;
@@ -1057,6 +1072,13 @@ class CitizenStore extends ChangeNotifier {
     required bool isAnonymous,
     required int severity,
   }) async {
+    if (_isGuest) {
+      return const ReportSubmitResult(
+        success: false,
+        errorMessage:
+            'Mode Tamu tidak dapat membuat laporan. Silakan masuk terlebih dahulu.',
+      );
+    }
     final now = DateTime.now();
     final repo = _repository;
     final useLiveFirestore = _firebaseSession && repo != null;
@@ -1206,6 +1228,7 @@ class CitizenStore extends ChangeNotifier {
   }
 
   void toggleUpvote(String reportId) {
+    if (_isGuest) return;
     final index = _reports.indexWhere((report) => report.id == reportId);
     if (index == -1) return;
 
@@ -1240,6 +1263,7 @@ class CitizenStore extends ChangeNotifier {
   }
 
   void addComment(String reportId, String message) {
+    if (_isGuest) return;
     final index = _reports.indexWhere((report) => report.id == reportId);
     if (index == -1) return;
 
@@ -1277,6 +1301,7 @@ class CitizenStore extends ChangeNotifier {
   }
 
   void removeReport(String reportId) {
+    if (_isGuest) return;
     _reports.removeWhere((report) => report.id == reportId && report.isMine);
     _pendingSyncReports.removeWhere((report) => report.id == reportId);
     notifyListeners();

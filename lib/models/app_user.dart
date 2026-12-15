@@ -76,6 +76,15 @@ class AppUser {
     );
   }
 
+  static const String guestId = 'guest';
+
+  static const AppUser guest = AppUser(
+    id: guestId,
+    name: 'Tamu',
+    email: '',
+    role: UserRole.warga,
+  );
+
   final String id;
   final String name;
   final String email;
@@ -85,6 +94,8 @@ class AppUser {
   final String? suspendedReason;
   final int points;
   final int badgesCount;
+
+  bool get isGuest => id == guestId;
 
   String get firstName {
     final parts = name.trim().split(RegExp(r'\s+'));
