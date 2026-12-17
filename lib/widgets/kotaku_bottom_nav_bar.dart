@@ -8,12 +8,14 @@ class KotaKuNavItem {
     required this.icon,
     required this.label,
     this.selectedIcon,
+    this.badgeCount = 0,
     this.key,
   });
 
   final IconData icon;
   final IconData? selectedIcon;
   final String label;
+  final int badgeCount;
   final Key? key;
 }
 
@@ -25,6 +27,7 @@ class KotaKuCenterAction {
     required this.onTap,
     this.selectedIcon,
     this.selected = false,
+    this.badgeCount = 0,
     this.key,
   });
 
@@ -33,6 +36,7 @@ class KotaKuCenterAction {
   final String tooltip;
   final VoidCallback onTap;
   final bool selected;
+  final int badgeCount;
   final Key? key;
 }
 
@@ -158,10 +162,21 @@ class _SideNavButton extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                selected ? (item.selectedIcon ?? item.icon) : item.icon,
-                size: 24,
-                color: color,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    selected ? (item.selectedIcon ?? item.icon) : item.icon,
+                    size: 24,
+                    color: color,
+                  ),
+                  if (item.badgeCount > 0)
+                    Positioned(
+                      right: -10,
+                      top: -5,
+                      child: _NavCountBadge(count: item.badgeCount),
+                    ),
+                ],
               ),
               const SizedBox(height: 4),
               Padding(
@@ -206,35 +221,80 @@ class _CenterActionButton extends StatelessWidget {
       label: action.tooltip,
       child: Tooltip(
         message: action.tooltip,
-        child: Container(
-          width: KotaKuBottomNavBar._buttonSize,
-          height: KotaKuBottomNavBar._buttonSize,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: c.primary,
-            border: action.selected
-                ? Border.all(color: c.surface, width: 2.5)
-                : null,
-            boxShadow: [
-              BoxShadow(
-                color: c.primary.withValues(alpha: isDark ? 0.35 : 0.28),
-                blurRadius: 16,
-                spreadRadius: 1,
-                offset: const Offset(0, 4),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: KotaKuBottomNavBar._buttonSize,
+              height: KotaKuBottomNavBar._buttonSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: c.primary,
+                border: action.selected
+                    ? Border.all(color: c.surface, width: 2.5)
+                    : null,
+                boxShadow: [
+                  BoxShadow(
+                    color: c.primary.withValues(alpha: isDark ? 0.35 : 0.28),
+                    blurRadius: 16,
+                    spreadRadius: 1,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
-            ],
-          ),
-          child: Material(
-            color: Colors.transparent,
-            shape: const CircleBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: action.key,
-              onTap: action.onTap,
-              child: Center(
-                child: Icon(iconData, size: 26, color: c.onPrimary),
+              child: Material(
+                color: Colors.transparent,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: action.key,
+                  onTap: action.onTap,
+                  child: Center(
+                    child: Icon(iconData, size: 26, color: c.onPrimary),
+                  ),
+                ),
               ),
             ),
+            if (action.badgeCount > 0)
+              Positioned(
+                right: -2,
+                top: -2,
+                child: _NavCountBadge(count: action.badgeCount),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavCountBadge extends StatelessWidget {
+  const _NavCountBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    final label = count > 99 ? '99+' : '$count';
+    return ExcludeSemantics(
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+        decoration: BoxDecoration(
+          color: c.danger,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: c.surface, width: 1.5),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          textScaler: const TextScaler.linear(1.0),
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            height: 1.1,
           ),
         ),
       ),

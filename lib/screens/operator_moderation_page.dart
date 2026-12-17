@@ -89,8 +89,8 @@ class _ModerationQueueViewState extends State<ModerationQueueView> {
       SnackBar(
         content: Text(
           ok
-              ? 'Flag diklasifikasi (${result.classification.label}) dan dieskalasi ke Admin.'
-              : 'Gagal mengeskalasi flag.',
+              ? 'Laporan ditandai sebagai ${result.classification.label} dan diteruskan ke Admin.'
+              : 'Gagal meneruskan laporan ke Admin.',
         ),
       ),
     );
@@ -106,8 +106,8 @@ class _ModerationQueueViewState extends State<ModerationQueueView> {
       SnackBar(
         content: Text(
           ok
-              ? 'Flag ditandai aman / diabaikan.'
-              : 'Gagal memperbarui status flag.',
+              ? 'Konten ditandai aman.'
+              : 'Gagal memperbarui status tinjauan.',
         ),
       ),
     );
@@ -117,11 +117,11 @@ class _ModerationQueueViewState extends State<ModerationQueueView> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Soft-Delete Laporan?'),
+        title: const Text('Hapus Konten Laporan?'),
         content: Text(
-          'Laporan "${flag.reportTitle}" akan diganti menjadi '
-          '<telah dihapus admin> dan disembunyikan dari feed tanpa merusak '
-          'riwayat utas.',
+          'Laporan "${flag.reportTitle}" akan disembunyikan dari forum publik '
+          'dan diganti dengan keterangan telah dihapus oleh admin tanpa merusak '
+          'riwayat diskusi.',
         ),
         actions: [
           TextButton(
@@ -131,7 +131,7 @@ class _ModerationQueueViewState extends State<ModerationQueueView> {
           FilledButton(
             key: const ValueKey('admin-confirm-soft-delete'),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Soft-Delete'),
+            child: const Text('Hapus Konten'),
           ),
         ],
       ),
@@ -147,7 +147,7 @@ class _ModerationQueueViewState extends State<ModerationQueueView> {
       SnackBar(
         content: Text(
           ok
-              ? 'Laporan diubah menjadi <telah dihapus admin>.'
+              ? 'Laporan telah dihapus dari forum publik.'
               : 'Tindakan moderasi hanya untuk Admin aktif.',
         ),
       ),
@@ -185,6 +185,27 @@ class _ModerationQueueViewState extends State<ModerationQueueView> {
         final filtered = allFlags
             .where((f) => _statusFilter == null || f.status == _statusFilter)
             .toList();
+        int priorityRank(FlagStatus status) {
+          if (_isAdmin) {
+            return switch (status) {
+              FlagStatus.escalatedToAdmin => 0,
+              FlagStatus.pending => 1,
+              FlagStatus.dismissed => 2,
+              FlagStatus.resolved => 3,
+            };
+          }
+          return switch (status) {
+            FlagStatus.pending => 0,
+            FlagStatus.escalatedToAdmin => 1,
+            FlagStatus.dismissed => 2,
+            FlagStatus.resolved => 3,
+          };
+        }
+        filtered.sort((a, b) {
+          final rankCmp = priorityRank(a.status).compareTo(priorityRank(b.status));
+          if (rankCmp != 0) return rankCmp;
+          return b.createdAt.compareTo(a.createdAt);
+        });
 
         int countStatus(FlagStatus status) =>
             allFlags.where((f) => f.status == status).length;
@@ -221,12 +242,12 @@ class _ModerationQueueViewState extends State<ModerationQueueView> {
                       const SizedBox(height: 4),
                       Text(
                         _isAdmin
-                            ? 'Tinjau laporan yang dieskalasi Operator untuk '
-                                'soft-delete (<telah dihapus admin>) atau '
-                                'abaikan flag.'
-                            : 'Tinjau konten yang ditandai warga, klasifikasikan '
-                                'jenis pelanggaran, dan eskalasi ke Admin. '
-                                'Tindakan soft-delete hanya dilakukan oleh Admin.',
+                            ? 'Tinjau laporan yang diteruskan Operator untuk '
+                                'menghapus konten yang melanggar atau menandainya '
+                                'aman.'
+                            : 'Tinjau konten yang dilaporkan warga, klasifikasikan '
+                                'jenis pelanggaran, dan teruskan ke Admin. '
+                                'Penghapusan konten hanya dilakukan oleh Admin.',
                         style: TextStyle(
                           color: c.textSecondary,
                           fontSize: 12.5,
@@ -293,10 +314,14 @@ class _ModerationQueueViewState extends State<ModerationQueueView> {
             ),
             const SizedBox(height: 12),
             if (filtered.isEmpty)
-              const EmptyStateView(
+              EmptyStateView(
                 icon: Icons.shield_outlined,
                 title: 'Antrean moderasi kosong',
                 message: 'Tidak ada konten bermasalah pada filter ini.',
+                actionLabel: _statusFilter != null ? 'Lihat Semua' : null,
+                onAction: _statusFilter != null
+                    ? () => setState(() => _statusFilter = null)
+                    : null,
               )
             else
               ...filtered.map(
@@ -346,10 +371,26 @@ class _FlagCard extends StatelessWidget {
       FlagStatus.resolved => (c.primary, c.primarySoft),
     };
 
+    final isUrgent = isAdmin
+        ? flag.status == FlagStatus.escalatedToAdmin
+        : flag.status == FlagStatus.pending;
+
     return Card(
       key: ValueKey('moderation-flag-card-${flag.id}'),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
+      clipBehavior: Clip.antiAlias,
+      child: DecoratedBox(
+        decoration: isUrgent
+            ? BoxDecoration(
+                border: Border(
+                  left: BorderSide(
+                    color: isAdmin ? c.danger : c.warningFg,
+                    width: 3.5,
+                  ),
+                ),
+              )
+            : const BoxDecoration(),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -424,7 +465,7 @@ class _FlagCard extends StatelessWidget {
             ],
             const SizedBox(height: 8),
             Text(
-              'Alasan flag: ${flag.reason} · Dilaporkan oleh ${flag.reportedByName} · ${formatReportTimeAgo(flag.createdAt)}',
+              'Alasan: ${flag.reason} · Dilaporkan oleh ${flag.reportedByName} · ${formatReportTimeAgo(flag.createdAt)}',
               style: TextStyle(color: c.textMuted, fontSize: 12),
             ),
             if (flag.operatorNote.isNotEmpty) ...[
@@ -477,20 +518,21 @@ class _FlagCard extends StatelessWidget {
                     onPressed: onSoftDelete,
                     style: FilledButton.styleFrom(backgroundColor: c.danger),
                     icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                    label: const Text('Soft-Delete'),
+                    label: const Text('Hapus Konten'),
                   ),
                   if (flag.status != FlagStatus.dismissed)
                     OutlinedButton.icon(
                       key: ValueKey('flag-dismiss-${flag.id}'),
                       onPressed: onMarkSafe,
                       icon: const Icon(Icons.close_rounded, size: 16),
-                      label: const Text('Abaikan Flag'),
+                      label: const Text('Tandai Aman'),
                     ),
                 ],
               ],
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -545,7 +587,7 @@ class _EscalateFlagDialogState extends State<_EscalateFlagDialog> {
             children: [
               const Text(
                 'Pilih klasifikasi pelanggaran dan catatan ringkas agar Admin '
-                'dapat mengambil keputusan soft-delete atau abaikan.',
+                'dapat memutuskan apakah konten perlu dihapus atau diabaikan.',
                 style: TextStyle(fontSize: 13, height: 1.4),
               ),
               const SizedBox(height: 12),

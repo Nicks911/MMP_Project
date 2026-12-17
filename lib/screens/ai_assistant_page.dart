@@ -703,24 +703,46 @@ class _FormattedChatMessage extends StatelessWidget {
       height: 1.45,
     );
 
-    final parts = text.split('**');
-    if (parts.length == 1) {
+    final pattern = RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*');
+    final matches = pattern.allMatches(text);
+    if (matches.isEmpty) {
       return Text(text, style: baseStyle);
     }
 
     final spans = <TextSpan>[];
-    for (var i = 0; i < parts.length; i++) {
-      final isBold = i % 2 == 1;
-      spans.add(
-        TextSpan(
-          text: parts[i],
-          style: isBold
-              ? baseStyle.copyWith(fontWeight: FontWeight.bold)
-              : baseStyle,
-        ),
-      );
+    var cursor = 0;
+    for (final match in matches) {
+      if (match.start > cursor) {
+        spans.add(
+          TextSpan(
+            text: text.substring(cursor, match.start),
+            style: baseStyle,
+          ),
+        );
+      }
+      final boldText = match.group(1);
+      final italicText = match.group(2);
+      if (boldText != null) {
+        spans.add(
+          TextSpan(
+            text: boldText,
+            style: baseStyle.copyWith(fontWeight: FontWeight.bold),
+          ),
+        );
+      } else if (italicText != null) {
+        spans.add(
+          TextSpan(
+            text: italicText,
+            style: baseStyle.copyWith(fontStyle: FontStyle.italic),
+          ),
+        );
+      }
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      spans.add(TextSpan(text: text.substring(cursor), style: baseStyle));
     }
 
-    return RichText(text: TextSpan(children: spans));
+    return Text.rich(TextSpan(children: spans));
   }
 }

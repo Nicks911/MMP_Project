@@ -9,7 +9,7 @@ import '../state/citizen_store.dart';
 import '../widgets/edit_profile_dialog.dart';
 import '../widgets/empty_state_view.dart';
 import '../widgets/kotaku_bottom_nav_bar.dart';
-import '../widgets/report_card.dart';
+import '../widgets/operational_report_card.dart';
 import '../widgets/report_status_style.dart';
 import 'notification_page.dart';
 import 'officer_tasks_tab.dart';
@@ -18,6 +18,7 @@ import 'operator_map_tab.dart';
 import 'operator_moderation_page.dart';
 import 'operator_verification_page.dart';
 import 'report_detail_page.dart';
+import 'settings_page.dart';
 
 class RoleDashboardShell extends StatefulWidget {
   const RoleDashboardShell({
@@ -48,12 +49,23 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
   /// first visit so OSM tiles are not requested until the user needs them.
   late final Set<int> _visitedTabs;
 
+  /// Shared status filter controller so Admin Statistik can drill directly
+  /// into the filtered Laporan monitor tab.
+  final ValueNotifier<ReportStatus?> _monitorStatusFilter =
+      ValueNotifier<ReportStatus?>(null);
+
   @override
   void initState() {
     super.initState();
     // Petugas lands directly on their primary "Tugas" tab (center button).
     _tab = widget.user.role == UserRole.petugas ? 1 : 0;
     _visitedTabs = {_tab};
+  }
+
+  @override
+  void dispose() {
+    _monitorStatusFilter.dispose();
+    super.dispose();
   }
 
   void _selectTab(int pageIndex) {
@@ -63,41 +75,46 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
     });
   }
 
+  void _openAdminReportsWithStatus(ReportStatus? status) {
+    _monitorStatusFilter.value = status;
+    _selectTab(1);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
-    final navSpec = _navSpecForRole(widget.user.role);
     final pages = _pagesForRole(widget.user.role);
     final safeIndex = _tab.clamp(0, pages.length - 1);
-    final centerTabIndex = navSpec.leftItems.length;
-    final int? selectedSideIndex = safeIndex == centerTabIndex
-        ? null
-        : (safeIndex < centerTabIndex ? safeIndex : safeIndex - 1);
 
     return Scaffold(
       appBar: AppBar(
         titleSpacing: KotaKuLayout.screenPaddingX,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _titleForRoleTab(widget.user.role, safeIndex),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: c.textPrimary,
-                fontWeight: FontWeight.w600,
-                fontSize: 18,
-                height: 1.2,
-              ),
-            ),
-            Text(
-              'Dashboard ${widget.user.role.label} · KotaKu Lapor',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: c.textMuted, fontSize: 12),
-            ),
-          ],
+        title: ListenableBuilder(
+          listenable: Listenable.merge([widget.reportStore, widget.authStore]),
+          builder: (context, _) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _titleForRoleTab(widget.user.role, safeIndex),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 18,
+                    height: 1.2,
+                  ),
+                ),
+                Text(
+                  _dynamicSubtitleForRole(widget.user.role),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: c.textMuted, fontSize: 12),
+                ),
+              ],
+            );
+          },
         ),
         actions: [
           ListenableBuilder(
@@ -148,36 +165,73 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
               );
             },
           ),
-          IconButton(
-            key: const ValueKey('role-logout-button'),
-            tooltip: 'Keluar',
-            onPressed: () => _confirmLogout(context, widget.onLogout),
-            icon: const Icon(Icons.logout_rounded),
-          ),
           const SizedBox(width: 4),
         ],
       ),
       body: IndexedStack(index: safeIndex, children: pages),
-      bottomNavigationBar: KotaKuBottomNavBar(
-        leftItems: navSpec.leftItems,
-        rightItems: navSpec.rightItems,
-        selectedSideIndex: selectedSideIndex,
-        onSideSelected: (sideIndex) {
-          final targetPage = sideIndex < centerTabIndex
-              ? sideIndex
-              : sideIndex + 1;
-          _selectTab(targetPage);
+      bottomNavigationBar: ListenableBuilder(
+        listenable: widget.reportStore,
+        builder: (context, _) {
+          final navSpec = _navSpecForRole(widget.user.role);
+          final centerTabIndex = navSpec.leftItems.length;
+          final int? selectedSideIndex = safeIndex == centerTabIndex
+              ? null
+              : (safeIndex < centerTabIndex ? safeIndex : safeIndex - 1);
+
+          return KotaKuBottomNavBar(
+            leftItems: navSpec.leftItems,
+            rightItems: navSpec.rightItems,
+            selectedSideIndex: selectedSideIndex,
+            onSideSelected: (sideIndex) {
+              final targetPage = sideIndex < centerTabIndex
+                  ? sideIndex
+                  : sideIndex + 1;
+              _selectTab(targetPage);
+            },
+            centerAction: KotaKuCenterAction(
+              key: const ValueKey('role-center-action'),
+              icon: navSpec.centerIcon,
+              selectedIcon: navSpec.centerSelectedIcon,
+              tooltip: navSpec.centerTooltip,
+              selected: safeIndex == centerTabIndex,
+              badgeCount: navSpec.centerBadgeCount,
+              onTap: () => _selectTab(centerTabIndex),
+            ),
+          );
         },
-        centerAction: KotaKuCenterAction(
-          key: const ValueKey('role-center-action'),
-          icon: navSpec.centerIcon,
-          selectedIcon: navSpec.centerSelectedIcon,
-          tooltip: navSpec.centerTooltip,
-          selected: safeIndex == centerTabIndex,
-          onTap: () => _selectTab(centerTabIndex),
-        ),
       ),
     );
+  }
+
+  String _dynamicSubtitleForRole(UserRole role) {
+    return switch (role) {
+      UserRole.petugas => () {
+        final active = widget.reportStore.activeTaskCountForOfficer(
+          widget.user.id,
+        );
+        final rev = widget.reportStore.needsRevisionCountForOfficer(
+          widget.user.id,
+        );
+        if (rev > 0) {
+          return '$active tugas aktif · $rev perlu revisi';
+        }
+        return active > 0
+            ? '$active tugas lapangan aktif'
+            : 'Siap menerima penugasan baru';
+      }(),
+      UserRole.operator =>
+        '${widget.reportStore.pendingAssignmentCount} perlu ditugaskan · '
+            '${widget.reportStore.awaitingVerificationCount} tunggu verifikasi',
+      UserRole.admin => () {
+        final escalated = widget.reportStore.escalatedFlagsCount;
+        final usersCount = widget.authStore.allUsers.length;
+        if (escalated > 0) {
+          return '$escalated eskalasi moderasi · $usersCount akun';
+        }
+        return 'Pengawasan aktif · $usersCount akun terdaftar';
+      }(),
+      UserRole.warga => 'KotaKu Lapor',
+    };
   }
 
   String _titleForRoleTab(UserRole role, int index) {
@@ -204,40 +258,55 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
 
   _RoleNavSpec _navSpecForRole(UserRole role) {
     return switch (role) {
-      UserRole.operator => const _RoleNavSpec(
-        leftItems: [
+      UserRole.operator => _RoleNavSpec(
+        leftItems: const [
           KotaKuNavItem(icon: Icons.dashboard_outlined, label: 'Pantau'),
           KotaKuNavItem(icon: Icons.map_outlined, label: 'Peta'),
         ],
         centerIcon: Icons.assignment_ind_outlined,
         centerSelectedIcon: Icons.assignment_ind_rounded,
         centerTooltip: 'Antrean Penugasan',
+        centerBadgeCount: widget.reportStore.pendingAssignmentCount,
         rightItems: [
-          KotaKuNavItem(icon: Icons.fact_check_outlined, label: 'Verifikasi'),
-          KotaKuNavItem(icon: Icons.person_outline_rounded, label: 'Profil'),
+          KotaKuNavItem(
+            icon: Icons.fact_check_outlined,
+            label: 'Verifikasi',
+            badgeCount: widget.reportStore.awaitingVerificationCount,
+          ),
+          const KotaKuNavItem(
+            icon: Icons.person_outline_rounded,
+            label: 'Profil',
+          ),
         ],
       ),
-      UserRole.petugas => const _RoleNavSpec(
-        leftItems: [
+      UserRole.petugas => _RoleNavSpec(
+        leftItems: const [
           KotaKuNavItem(icon: Icons.history_rounded, label: 'Riwayat'),
         ],
         centerIcon: Icons.engineering_outlined,
         centerSelectedIcon: Icons.engineering_rounded,
         centerTooltip: 'Tugas Lapangan',
-        rightItems: [
+        centerBadgeCount: widget.reportStore.activeTaskCountForOfficer(
+          widget.user.id,
+        ),
+        rightItems: const [
           KotaKuNavItem(icon: Icons.person_outline_rounded, label: 'Profil'),
         ],
       ),
-      UserRole.admin => const _RoleNavSpec(
-        leftItems: [
+      UserRole.admin => _RoleNavSpec(
+        leftItems: const [
           KotaKuNavItem(icon: Icons.bar_chart_outlined, label: 'Statistik'),
           KotaKuNavItem(icon: Icons.home_outlined, label: 'Laporan'),
         ],
         centerIcon: Icons.gavel_outlined,
         centerSelectedIcon: Icons.gavel_rounded,
         centerTooltip: 'Moderasi Konten',
-        rightItems: [
-          KotaKuNavItem(icon: Icons.manage_accounts_outlined, label: 'Akun'),
+        centerBadgeCount: widget.reportStore.escalatedFlagsCount,
+        rightItems: const [
+          KotaKuNavItem(
+            icon: Icons.manage_accounts_outlined,
+            label: 'Akun',
+          ),
           KotaKuNavItem(icon: Icons.person_outline_rounded, label: 'Profil'),
         ],
       ),
@@ -263,6 +332,9 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
           accentColor: role.color,
           currentUser: widget.user,
           authStore: widget.authStore,
+          showOperatorKpiStrip: true,
+          onOpenAssignQueue: () => _selectTab(2),
+          onOpenVerifyQueue: () => _selectTab(3),
         ),
         _visitedTabs.contains(1)
             ? OperatorMapTab(
@@ -271,34 +343,20 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
                 authStore: widget.authStore,
               )
             : const SizedBox.shrink(),
-        _StatusFilteredReportsTab(
-          title: 'Antrean Penugasan Petugas',
-          subtitle:
-              'Laporan berstatus Dilaporkan siap diteruskan ke Petugas '
-              'lapangan menjadi Diproses.',
+        _OperatorAssignmentQueueTab(
           store: widget.reportStore,
-          statuses: const {ReportStatus.reported, ReportStatus.inProgress},
-          currentUser: widget.user,
+          operatorUser: widget.user,
           authStore: widget.authStore,
         ),
-        _StatusFilteredReportsTab(
-          title: 'Verifikasi Bukti Lapangan',
-          subtitle:
-              'Periksa foto bukti dan catatan Petugas untuk menetapkan status '
-              'akhir publik atau meminta revisi.',
+        _OperatorVerificationQueueTab(
           store: widget.reportStore,
-          statuses: const {
-            ReportStatus.inProgress,
-            ReportStatus.done,
-            ReportStatus.cannotResolve,
-          },
-          prioritizeAwaitingVerification: true,
-          currentUser: widget.user,
+          operatorUser: widget.user,
           authStore: widget.authStore,
         ),
         _RoleProfileTab(
           user: widget.user,
           authStore: widget.authStore,
+          reportStore: widget.reportStore,
           scopeItems: const [
             'Memantau feed forum dan peta situasi',
             'Meninjau antrean moderasi untuk klasifikasi & eskalasi',
@@ -322,6 +380,7 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
         _RoleProfileTab(
           user: widget.user,
           authStore: widget.authStore,
+          reportStore: widget.reportStore,
           scopeItems: const [
             'Menerima penugasan khusus dari Operator',
             'Menangani masalah di titik lokasi laporan',
@@ -334,7 +393,14 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
         ),
       ],
       UserRole.admin => [
-        _AdminStatsTab(store: widget.reportStore, authStore: widget.authStore),
+        _AdminStatsTab(
+          store: widget.reportStore,
+          authStore: widget.authStore,
+          adminUser: widget.user,
+          onOpenReportsWithStatus: _openAdminReportsWithStatus,
+          onOpenModeration: () => _selectTab(2),
+          onOpenAccounts: () => _selectTab(3),
+        ),
         _ReportsMonitorTab(
           title: 'Pantauan Laporan Publik',
           subtitle:
@@ -344,20 +410,25 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
           accentColor: role.color,
           currentUser: widget.user,
           authStore: widget.authStore,
+          externalStatusFilter: _monitorStatusFilter,
         ),
         ModerationQueueView(
           store: widget.reportStore,
           currentUser: widget.user,
           authStore: widget.authStore,
         ),
-        _AdminAccountsTab(authStore: widget.authStore),
+        _AdminAccountsTab(
+          authStore: widget.authStore,
+          currentUser: widget.user,
+        ),
         _RoleProfileTab(
           user: widget.user,
           authStore: widget.authStore,
+          reportStore: widget.reportStore,
           scopeItems: const [
             'Mengelola akun & mengubah peran (Warga, Operator, Petugas)',
-            'Menonaktifkan (suspend) atau mengaktifkan kembali akun',
-            'Soft-delete laporan/komentar pelanggar & pin laporan darurat',
+            'Menonaktifkan atau mengaktifkan kembali akun',
+            'Menghapus laporan/komentar pelanggar & menyematkan laporan darurat',
             'Memantau statistik kota dan pengawasan hasil verifikasi',
           ],
           themeMode: widget.themeMode,
@@ -369,6 +440,7 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
         _RoleProfileTab(
           user: widget.user,
           authStore: widget.authStore,
+          reportStore: widget.reportStore,
           scopeItems: const ['Akses standar Warga'],
           themeMode: widget.themeMode,
           onThemeModeChanged: widget.onThemeModeChanged,
@@ -386,6 +458,7 @@ class _RoleNavSpec {
     required this.centerIcon,
     required this.centerSelectedIcon,
     required this.centerTooltip,
+    this.centerBadgeCount = 0,
   });
 
   final List<KotaKuNavItem> leftItems;
@@ -393,6 +466,7 @@ class _RoleNavSpec {
   final IconData centerIcon;
   final IconData centerSelectedIcon;
   final String centerTooltip;
+  final int centerBadgeCount;
 }
 
 class _ReportsMonitorTab extends StatefulWidget {
@@ -403,6 +477,10 @@ class _ReportsMonitorTab extends StatefulWidget {
     required this.accentColor,
     this.currentUser,
     this.authStore,
+    this.showOperatorKpiStrip = false,
+    this.onOpenAssignQueue,
+    this.onOpenVerifyQueue,
+    this.externalStatusFilter,
   });
 
   final String title;
@@ -411,6 +489,10 @@ class _ReportsMonitorTab extends StatefulWidget {
   final Color accentColor;
   final AppUser? currentUser;
   final AuthStore? authStore;
+  final bool showOperatorKpiStrip;
+  final VoidCallback? onOpenAssignQueue;
+  final VoidCallback? onOpenVerifyQueue;
+  final ValueNotifier<ReportStatus?>? externalStatusFilter;
 
   @override
   State<_ReportsMonitorTab> createState() => _ReportsMonitorTabState();
@@ -442,10 +524,37 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
   int _visibleCount = _pageSize;
 
   @override
+  void initState() {
+    super.initState();
+    _statusFilter = widget.externalStatusFilter?.value;
+    widget.externalStatusFilter?.addListener(_onExternalStatusChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReportsMonitorTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.externalStatusFilter != widget.externalStatusFilter) {
+      oldWidget.externalStatusFilter?.removeListener(_onExternalStatusChanged);
+      widget.externalStatusFilter?.addListener(_onExternalStatusChanged);
+      _statusFilter = widget.externalStatusFilter?.value;
+    }
+  }
+
+  @override
   void dispose() {
+    widget.externalStatusFilter?.removeListener(_onExternalStatusChanged);
     _searchController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onExternalStatusChanged() {
+    if (!mounted) return;
+    setState(() {
+      _statusFilter = widget.externalStatusFilter?.value;
+      _visibleCount = _pageSize;
+    });
+    _resetScrollToTop();
   }
 
   void _resetScrollToTop() {
@@ -725,11 +834,14 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
               spacing: 8,
               runSpacing: 6,
               children: [
-                if (_statusFilter != null)
-                  InputChip(
-                    label: Text('Status: ${_statusFilter!.label}'),
-                    onDeleted: () => setState(() => _statusFilter = null),
-                  ),
+                  if (_statusFilter != null)
+                    InputChip(
+                      label: Text('Status: ${_statusFilter!.label}'),
+                      onDeleted: () {
+                        setState(() => _statusFilter = null);
+                        widget.externalStatusFilter?.value = null;
+                      },
+                    ),
                 if (_maxDistanceMeters != null)
                   InputChip(
                     label: Text('Jarak: ${_distanceLabel(_maxDistanceMeters!)}'),
@@ -767,6 +879,41 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
                       : shownCount + 1 + (hasMore ? 1 : 0),
                   itemBuilder: (context, index) {
                     if (index == 0) {
+                      if (widget.showOperatorKpiStrip) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _OperatorKpiStrip(
+                                store: widget.store,
+                                onOpenAssignQueue: widget.onOpenAssignQueue,
+                                onOpenVerifyQueue: widget.onOpenVerifyQueue,
+                                onOpenModeration: widget.currentUser == null
+                                    ? null
+                                    : () => Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => OperatorModerationPage(
+                                            store: widget.store,
+                                            currentUser: widget.currentUser!,
+                                            authStore: widget.authStore,
+                                          ),
+                                        ),
+                                      ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Menampilkan ${allMatched.length} laporan',
+                                style: TextStyle(
+                                  color: c.textMuted,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: _RoleHeaderCard(
@@ -800,9 +947,96 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
                       );
                     }
                     final report = allMatched[index - 1];
-                    return ReportCard(
+                    final actor = widget.currentUser;
+                    final isOperator =
+                        actor?.role == UserRole.operator &&
+                        !(actor?.isSuspended ?? true);
+                    final isAdmin =
+                        actor?.role == UserRole.admin &&
+                        !(actor?.isSuspended ?? true);
+                    final assignment = report.assignment;
+                    final canAssign =
+                        isOperator &&
+                        (report.status == ReportStatus.reported ||
+                            (report.status == ReportStatus.inProgress &&
+                                (assignment == null ||
+                                    assignment.status ==
+                                        AssignmentStatus.pendingAcceptance)));
+                    final footerActions = <Widget>[
+                      if (isOperator &&
+                          assignment?.status ==
+                              AssignmentStatus.awaitingVerification)
+                        FilledButton.tonalIcon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => OperatorVerificationPage(
+                                store: widget.store,
+                                reportId: report.id,
+                                operatorUser: actor!,
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.fact_check_outlined, size: 16),
+                          label: const Text('Verifikasi Bukti'),
+                        )
+                      else if (canAssign)
+                        FilledButton.tonalIcon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => OperatorAssignmentPage(
+                                store: widget.store,
+                                reportId: report.id,
+                                operatorUser: actor!,
+                                availableOfficers:
+                                    widget.authStore?.activeOfficers ?? const [],
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.assignment_ind_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            assignment == null ? 'Tugaskan' : 'Ubah Tugas',
+                          ),
+                        ),
+                      if (isAdmin)
+                        OutlinedButton.icon(
+                          key: ValueKey('admin-pin-${report.id}'),
+                          onPressed: () {
+                            final wasPinned = report.isPinned;
+                            final ok = widget.store.toggleReportPinByAdmin(
+                              reportId: report.id,
+                              adminUser: actor!,
+                            );
+                            if (!ok) return;
+                            ScaffoldMessenger.of(context)
+                              ..clearSnackBars()
+                              ..showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    wasPinned
+                                        ? 'Sematan laporan dilepas.'
+                                        : 'Laporan disematkan sebagai prioritas.',
+                                  ),
+                                ),
+                              );
+                          },
+                          icon: Icon(
+                            report.isPinned
+                                ? Icons.push_pin_rounded
+                                : Icons.push_pin_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            report.isPinned ? 'Lepas Sematan' : 'Sematkan',
+                          ),
+                        ),
+                    ];
+                    return OperationalReportCard(
                       report: report,
                       distanceMeters: _distanceToReport(report),
+                      footerActions: footerActions,
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => ReportDetailPage(
@@ -826,144 +1060,420 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
   }
 }
 
-class _StatusFilteredReportsTab extends StatelessWidget {
-  const _StatusFilteredReportsTab({
-    required this.title,
-    required this.subtitle,
+class _OperatorKpiStrip extends StatelessWidget {
+  const _OperatorKpiStrip({
     required this.store,
-    required this.statuses,
-    this.prioritizeAwaitingVerification = false,
-    this.currentUser,
-    this.authStore,
+    this.onOpenAssignQueue,
+    this.onOpenVerifyQueue,
+    this.onOpenModeration,
   });
 
-  final String title;
-  final String subtitle;
   final CitizenStore store;
-  final Set<ReportStatus> statuses;
-  final bool prioritizeAwaitingVerification;
-  final AppUser? currentUser;
-  final AuthStore? authStore;
+  final VoidCallback? onOpenAssignQueue;
+  final VoidCallback? onOpenVerifyQueue;
+  final VoidCallback? onOpenModeration;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    final assignCount = store.pendingAssignmentCount;
+    final verifyCount = store.awaitingVerificationCount;
+    final flagCount = store.pendingFlagsCount;
+
+    return Row(
+      children: [
+        Expanded(
+          child: _OperatorKpiTile(
+            key: const ValueKey('operator-kpi-assign'),
+            label: 'Perlu Ditugaskan',
+            count: assignCount,
+            highlight: assignCount > 0 ? c.primary : null,
+            onTap: onOpenAssignQueue,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _OperatorKpiTile(
+            key: const ValueKey('operator-kpi-verify'),
+            label: 'Tunggu Verifikasi',
+            count: verifyCount,
+            highlight: verifyCount > 0 ? c.warningFg : null,
+            onTap: onOpenVerifyQueue,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _OperatorKpiTile(
+            key: const ValueKey('operator-kpi-moderation'),
+            label: 'Moderasi',
+            count: flagCount,
+            highlight: flagCount > 0 ? c.danger : null,
+            onTap: onOpenModeration,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _OperatorKpiTile extends StatelessWidget {
+  const _OperatorKpiTile({
+    super.key,
+    required this.label,
+    required this.count,
+    this.highlight,
+    this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final Color? highlight;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    final countColor = highlight ?? c.textPrimary;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$count',
+                style: TextStyle(
+                  color: countColor,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  height: 1.1,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  height: 1.2,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _AssignQueueFilter { unassigned, pendingAcceptance }
+
+class _OperatorAssignmentQueueTab extends StatefulWidget {
+  const _OperatorAssignmentQueueTab({
+    required this.store,
+    required this.operatorUser,
+    required this.authStore,
+  });
+
+  final CitizenStore store;
+  final AppUser operatorUser;
+  final AuthStore authStore;
+
+  @override
+  State<_OperatorAssignmentQueueTab> createState() =>
+      _OperatorAssignmentQueueTabState();
+}
+
+class _OperatorAssignmentQueueTabState
+    extends State<_OperatorAssignmentQueueTab> {
+  _AssignQueueFilter _filter = _AssignQueueFilter.unassigned;
+
+  void _openAssignment(CityReport report) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OperatorAssignmentPage(
+          store: widget.store,
+          reportId: report.id,
+          operatorUser: widget.operatorUser,
+          availableOfficers: widget.authStore.activeOfficers,
+        ),
+      ),
+    );
+  }
+
+  void _openDetail(CityReport report) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReportDetailPage(
+          store: widget.store,
+          reportId: report.id,
+          currentUser: widget.operatorUser,
+          availableOfficers: widget.authStore.activeOfficers,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
     return ListenableBuilder(
-      listenable: store,
+      listenable: widget.store,
       builder: (context, _) {
-        final filtered = store.reports
-            .where((report) => statuses.contains(report.status))
-            .toList();
-        if (prioritizeAwaitingVerification) {
-          filtered.sort((a, b) {
-            final aWaiting =
-                a.assignment?.status == AssignmentStatus.awaitingVerification;
-            final bWaiting =
-                b.assignment?.status == AssignmentStatus.awaitingVerification;
-            if (aWaiting != bWaiting) return aWaiting ? -1 : 1;
-            return b.createdAt.compareTo(a.createdAt);
-          });
-        }
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          itemCount: filtered.isEmpty ? 2 : filtered.length + 1,
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _RoleHeaderCard(
-                  title: title,
-                  subtitle: subtitle,
-                  accentColor: c.primary,
-                ),
-              );
-            }
-            if (filtered.isEmpty) {
-              return const EmptyStateView(
-                icon: Icons.assignment_outlined,
-                title: 'Tidak ada laporan',
-                message: 'Belum ada laporan pada antrean ini.',
-              );
-            }
-            final report = filtered[index - 1];
-            final operatorUser = currentUser;
-            final isOperator =
-                operatorUser?.role == UserRole.operator &&
-                !(operatorUser?.isSuspended ?? true);
-            final assignment = report.assignment;
-            final canAssign =
-                isOperator &&
-                (report.status == ReportStatus.reported ||
-                    (report.status == ReportStatus.inProgress &&
-                        (assignment == null ||
-                            assignment.status ==
-                                AssignmentStatus.pendingAcceptance)));
-            final isAwaitingVerification =
-                isOperator &&
-                assignment?.status == AssignmentStatus.awaitingVerification;
+        final unassigned = widget.store.unassignedReports;
+        final pendingAccept = widget.store.pendingAcceptanceReports;
+        final items = _filter == _AssignQueueFilter.unassigned
+            ? unassigned
+            : pendingAccept;
 
-            void openDetail() {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => ReportDetailPage(
-                    store: store,
-                    reportId: report.id,
-                    currentUser: currentUser,
-                    availableOfficers: authStore?.activeOfficers ?? const [],
+        return Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: c.surface,
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    key: const ValueKey('assign-tab-unassigned'),
+                    label: Text('Siap Ditugaskan (${unassigned.length})'),
+                    selected: _filter == _AssignQueueFilter.unassigned,
+                    onSelected: (_) => setState(
+                      () => _filter = _AssignQueueFilter.unassigned,
+                    ),
+                    showCheckmark: false,
                   ),
-                ),
-              );
-            }
+                  ChoiceChip(
+                    key: const ValueKey('assign-tab-pending'),
+                    label: Text('Menunggu Petugas (${pendingAccept.length})'),
+                    selected: _filter == _AssignQueueFilter.pendingAcceptance,
+                    onSelected: (_) => setState(
+                      () => _filter = _AssignQueueFilter.pendingAcceptance,
+                    ),
+                    showCheckmark: false,
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: items.isEmpty
+                  ? EmptyStateView(
+                      icon: Icons.assignment_turned_in_outlined,
+                      title: _filter == _AssignQueueFilter.unassigned
+                          ? 'Semua laporan sudah ditugaskan'
+                          : 'Belum ada penugasan menunggu konfirmasi',
+                      message: _filter == _AssignQueueFilter.unassigned
+                          ? 'Tidak ada laporan baru yang menunggu penugasan Petugas.'
+                          : 'Semua penugasan aktif telah diterima oleh Petugas.',
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                      itemCount: items.length,
+                      itemBuilder: (context, index) {
+                        final report = items[index];
+                        final canEdit =
+                            !widget.operatorUser.isSuspended;
+                        return OperationalReportCard(
+                          report: report,
+                          onTap: () => _openDetail(report),
+                          footerActions: [
+                            if (canEdit)
+                              FilledButton.icon(
+                                key: ValueKey('queue-assign-${report.id}'),
+                                onPressed: () => _openAssignment(report),
+                                icon: const Icon(
+                                  Icons.assignment_ind_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  report.assignment == null
+                                      ? 'Tugaskan ke Petugas'
+                                      : 'Ubah Penugasan Petugas',
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ReportCard(report: report, onTap: openDetail),
-                if (prioritizeAwaitingVerification && isAwaitingVerification)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: FilledButton.icon(
-                      key: ValueKey('queue-verify-${report.id}'),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => OperatorVerificationPage(
-                            store: store,
-                            reportId: report.id,
-                            operatorUser: operatorUser!,
-                          ),
-                        ),
-                      ),
-                      icon: const Icon(Icons.fact_check_outlined, size: 18),
-                      label: const Text('Verifikasi & Ubah Status'),
-                    ),
-                  )
-                else if (!prioritizeAwaitingVerification && canAssign)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: FilledButton.icon(
-                      key: ValueKey('queue-assign-${report.id}'),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => OperatorAssignmentPage(
-                            store: store,
-                            reportId: report.id,
-                            operatorUser: operatorUser!,
-                            availableOfficers:
-                                authStore?.activeOfficers ?? const [],
-                          ),
-                        ),
-                      ),
-                      icon: const Icon(Icons.assignment_ind_outlined, size: 18),
-                      label: Text(
-                        assignment == null
-                            ? 'Tugaskan ke Petugas'
-                            : 'Ubah Penugasan Petugas',
-                      ),
-                    ),
+enum _VerifyQueueFilter { awaiting, revision, verified }
+
+class _OperatorVerificationQueueTab extends StatefulWidget {
+  const _OperatorVerificationQueueTab({
+    required this.store,
+    required this.operatorUser,
+    required this.authStore,
+  });
+
+  final CitizenStore store;
+  final AppUser operatorUser;
+  final AuthStore authStore;
+
+  @override
+  State<_OperatorVerificationQueueTab> createState() =>
+      _OperatorVerificationQueueTabState();
+}
+
+class _OperatorVerificationQueueTabState
+    extends State<_OperatorVerificationQueueTab> {
+  _VerifyQueueFilter _filter = _VerifyQueueFilter.awaiting;
+
+  void _openVerification(CityReport report) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OperatorVerificationPage(
+          store: widget.store,
+          reportId: report.id,
+          operatorUser: widget.operatorUser,
+        ),
+      ),
+    );
+  }
+
+  void _openDetail(CityReport report) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReportDetailPage(
+          store: widget.store,
+          reportId: report.id,
+          currentUser: widget.operatorUser,
+          availableOfficers: widget.authStore.activeOfficers,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    return ListenableBuilder(
+      listenable: widget.store,
+      builder: (context, _) {
+        final awaiting = widget.store.awaitingVerificationReports;
+        final revisions = widget.store.needsRevisionReports;
+        final verified = widget.store.verifiedReports;
+        final items = switch (_filter) {
+          _VerifyQueueFilter.awaiting => awaiting,
+          _VerifyQueueFilter.revision => revisions,
+          _VerifyQueueFilter.verified => verified,
+        };
+
+        return Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: c.surface,
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    key: const ValueKey('verify-tab-awaiting'),
+                    label: Text('Siap Verifikasi (${awaiting.length})'),
+                    selected: _filter == _VerifyQueueFilter.awaiting,
+                    onSelected: (_) =>
+                        setState(() => _filter = _VerifyQueueFilter.awaiting),
+                    showCheckmark: false,
                   ),
-              ],
-            );
-          },
+                  ChoiceChip(
+                    key: const ValueKey('verify-tab-revision'),
+                    label: Text('Revisi (${revisions.length})'),
+                    selected: _filter == _VerifyQueueFilter.revision,
+                    onSelected: (_) =>
+                        setState(() => _filter = _VerifyQueueFilter.revision),
+                    showCheckmark: false,
+                  ),
+                  ChoiceChip(
+                    key: const ValueKey('verify-tab-verified'),
+                    label: Text('Riwayat (${verified.length})'),
+                    selected: _filter == _VerifyQueueFilter.verified,
+                    onSelected: (_) =>
+                        setState(() => _filter = _VerifyQueueFilter.verified),
+                    showCheckmark: false,
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: items.isEmpty
+                  ? EmptyStateView(
+                      icon: Icons.fact_check_outlined,
+                      title: _filter == _VerifyQueueFilter.awaiting
+                          ? 'Belum ada bukti menunggu verifikasi'
+                          : (_filter == _VerifyQueueFilter.revision
+                                ? 'Tidak ada penugasan dalam revisi'
+                                : 'Belum ada riwayat terverifikasi'),
+                      message:
+                          'Laporan dengan bukti Petugas siap periksa akan '
+                          'muncul otomatis di sini.',
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                      itemCount: items.length,
+                      itemBuilder: (context, index) {
+                        final report = items[index];
+                        final isAwaiting =
+                            report.assignment?.status ==
+                            AssignmentStatus.awaitingVerification;
+                        return OperationalReportCard(
+                          report: report,
+                          onTap: () => _openDetail(report),
+                          footerActions: [
+                            if (!widget.operatorUser.isSuspended && isAwaiting)
+                              FilledButton.icon(
+                                key: ValueKey('queue-verify-${report.id}'),
+                                onPressed: () => _openVerification(report),
+                                icon: const Icon(
+                                  Icons.fact_check_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Verifikasi & Ubah Status'),
+                              )
+                            else
+                              OutlinedButton.icon(
+                                key: ValueKey('queue-verify-${report.id}'),
+                                onPressed: () => _openVerification(report),
+                                icon: const Icon(
+                                  Icons.visibility_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  _filter == _VerifyQueueFilter.verified
+                                      ? 'Lihat Hasil Verifikasi'
+                                      : 'Lihat Detail Penugasan',
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+          ],
         );
       },
     );
@@ -971,10 +1481,21 @@ class _StatusFilteredReportsTab extends StatelessWidget {
 }
 
 class _AdminStatsTab extends StatelessWidget {
-  const _AdminStatsTab({required this.store, required this.authStore});
+  const _AdminStatsTab({
+    required this.store,
+    required this.authStore,
+    required this.adminUser,
+    required this.onOpenReportsWithStatus,
+    required this.onOpenModeration,
+    required this.onOpenAccounts,
+  });
 
   final CitizenStore store;
   final AuthStore authStore;
+  final AppUser adminUser;
+  final ValueChanged<ReportStatus?> onOpenReportsWithStatus;
+  final VoidCallback onOpenModeration;
+  final VoidCallback onOpenAccounts;
 
   @override
   Widget build(BuildContext context) {
@@ -983,7 +1504,7 @@ class _AdminStatsTab extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([store, authStore]),
       builder: (context, _) {
-        final reports = store.reports;
+        final reports = store.reports.where((r) => !r.isDeleted).toList();
         final total = reports.length;
         final reported = reports
             .where((r) => r.status == ReportStatus.reported)
@@ -996,6 +1517,18 @@ class _AdminStatsTab extends StatelessWidget {
             .where((r) => r.status == ReportStatus.cannotResolve)
             .length;
         final completionRate = total == 0 ? 0 : ((done / total) * 100).round();
+        final verifiedLogs = store.verifiedOversightLogs;
+
+        final categoryCounts = <String, int>{};
+        for (final report in reports) {
+          categoryCounts.update(
+            report.category,
+            (val) => val + 1,
+            ifAbsent: () => 1,
+          );
+        }
+        final sortedCategories = categoryCounts.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
 
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
@@ -1003,8 +1536,8 @@ class _AdminStatsTab extends StatelessWidget {
             _RoleHeaderCard(
               title: 'Ringkasan Operasional Kota',
               subtitle:
-                  'Status penanganan laporan masyarakat dan jumlah akun '
-                  'terdaftar pada 4 peran.',
+                  'Ketuk kartu metrik di bawah untuk meninjau daftar laporan, '
+                  'moderasi, atau akun terkait.',
               accentColor: isDark ? c.primary : UserRole.admin.color,
             ),
             const SizedBox(height: 12),
@@ -1012,19 +1545,24 @@ class _AdminStatsTab extends StatelessWidget {
               children: [
                 Expanded(
                   child: _StatTile(
+                    key: const ValueKey('admin-stat-all'),
                     label: 'Total Laporan',
                     value: '$total',
                     color: c.textPrimary,
+                    onTap: () => onOpenReportsWithStatus(null),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: _StatTile(
+                    key: const ValueKey('admin-stat-inProgress'),
                     label: 'Sedang Diproses',
                     value: '$inProgress',
                     color: isDark
                         ? const Color(0xFFFCD34D)
                         : const Color(0xFF92400E),
+                    onTap: () =>
+                        onOpenReportsWithStatus(ReportStatus.inProgress),
                   ),
                 ),
               ],
@@ -1034,11 +1572,13 @@ class _AdminStatsTab extends StatelessWidget {
               children: [
                 Expanded(
                   child: _StatTile(
+                    key: const ValueKey('admin-stat-done'),
                     label: 'Selesai',
                     value: '$done',
                     color: isDark
                         ? const Color(0xFF86EFAC)
                         : const Color(0xFF166534),
+                    onTap: () => onOpenReportsWithStatus(ReportStatus.done),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1047,6 +1587,7 @@ class _AdminStatsTab extends StatelessWidget {
                     label: 'Rasio Selesai',
                     value: '$completionRate%',
                     color: c.primary,
+                    onTap: () => onOpenReportsWithStatus(ReportStatus.done),
                   ),
                 ),
               ],
@@ -1056,28 +1597,254 @@ class _AdminStatsTab extends StatelessWidget {
               children: [
                 Expanded(
                   child: _StatTile(
+                    key: const ValueKey('admin-stat-reported'),
                     label: 'Dilaporkan',
                     value: '$reported',
                     color: isDark
                         ? const Color(0xFF7DD3FC)
                         : const Color(0xFF075985),
+                    onTap: () => onOpenReportsWithStatus(ReportStatus.reported),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: _StatTile(
+                    key: const ValueKey('admin-stat-cannotResolve'),
                     label: 'Tidak Selesai',
                     value: '$cannotResolve',
                     color: c.textSecondary,
+                    onTap: () =>
+                        onOpenReportsWithStatus(ReportStatus.cannotResolve),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            _StatTile(
-              label: 'Total Akun Terdaftar (4 Peran)',
-              value: '${authStore.allUsers.length}',
-              color: isDark ? c.primary : UserRole.admin.color,
+            Row(
+              children: [
+                Expanded(
+                  child: _StatTile(
+                    key: const ValueKey('admin-stat-moderation'),
+                    label: 'Eskalasi Moderasi',
+                    value: '${store.escalatedFlagsCount}',
+                    color: store.escalatedFlagsCount > 0
+                        ? c.danger
+                        : c.textSecondary,
+                    onTap: onOpenModeration,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _StatTile(
+                    key: const ValueKey('admin-stat-accounts'),
+                    label: 'Total Akun (4 Peran)',
+                    value: '${authStore.allUsers.length}',
+                    color: isDark ? c.primary : UserRole.admin.color,
+                    onTap: onOpenAccounts,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Distribusi Kategori Laporan',
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (sortedCategories.isEmpty)
+                      Text(
+                        'Belum ada laporan masuk.',
+                        style: TextStyle(color: c.textMuted, fontSize: 13),
+                      )
+                    else
+                      ...sortedCategories.map((entry) {
+                        final ratio = total == 0 ? 0.0 : entry.value / total;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    reportCategoryIcon(entry.key),
+                                    size: 15,
+                                    color: c.textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      entry.key,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: c.textPrimary,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${entry.value}',
+                                    style: TextStyle(
+                                      color: c.textSecondary,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: LinearProgressIndicator(
+                                  value: ratio,
+                                  minHeight: 6,
+                                  backgroundColor: c.surfaceSubtle,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    c.primary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
+              key: const ValueKey('admin-oversight-logs-card'),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.verified_user_outlined,
+                          size: 18,
+                          color: c.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Pengawasan Hasil Verifikasi (${verifiedLogs.length})',
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (verifiedLogs.isEmpty)
+                      Text(
+                        'Belum ada hasil penanganan yang terverifikasi Operator.',
+                        style: TextStyle(color: c.textMuted, fontSize: 13),
+                      )
+                    else
+                      ...verifiedLogs.take(5).map((log) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(
+                              KotaKuLayout.radiusChip,
+                            ),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ReportDetailPage(
+                                  store: store,
+                                  reportId: log.reportId,
+                                  currentUser: adminUser,
+                                  availableOfficers: authStore.activeOfficers,
+                                ),
+                              ),
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: c.surfaceSubtle,
+                                borderRadius: BorderRadius.circular(
+                                  KotaKuLayout.radiusChip,
+                                ),
+                                border: Border.all(color: c.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    log.reportTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: c.textPrimary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        'Petugas: ${log.officerName}',
+                                        style: TextStyle(
+                                          color: c.textSecondary,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: c.primarySoft,
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          log.outcome.label,
+                                          style: TextStyle(
+                                            color: c.primary,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
             ),
           ],
         );
@@ -1141,94 +1908,523 @@ class _AppBarBadgedIconButton extends StatelessWidget {
   }
 }
 
-class _AdminAccountsTab extends StatelessWidget {
-  const _AdminAccountsTab({required this.authStore});
+enum _AccountFilter { all, warga, operator, petugas, admin, suspended }
+
+class _AdminAccountsTab extends StatefulWidget {
+  const _AdminAccountsTab({
+    required this.authStore,
+    required this.currentUser,
+  });
 
   final AuthStore authStore;
+  final AppUser currentUser;
+
+  @override
+  State<_AdminAccountsTab> createState() => _AdminAccountsTabState();
+}
+
+class _AdminAccountsTabState extends State<_AdminAccountsTab> {
+  final _searchController = TextEditingController();
+  _AccountFilter _filter = _AccountFilter.all;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openEditSheet(AppUser target) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _AdminEditAccountSheet(
+        authStore: widget.authStore,
+        currentUser: widget.currentUser,
+        targetUser: target,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return ListenableBuilder(
-      listenable: authStore,
+      listenable: widget.authStore,
       builder: (context, _) {
-        final users = authStore.allUsers;
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          itemCount: users.length + 1,
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _RoleHeaderCard(
-                  title: 'Manajemen Akun (4 Peran)',
-                  subtitle:
-                      'Daftar akun aktif dan suspended. Pengubahan peran penuh '
-                      'terhubung ke Firestore pada tahap backend.',
-                  accentColor: isDark ? c.primary : UserRole.admin.color,
-                ),
-              );
-            }
-            final user = users[index - 1];
-            final roleColor = isDark ? c.primary : user.role.color;
-            final roleBg = isDark
-                ? c.primarySoft
-                : user.role.color.withValues(alpha: 0.12);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: KotaKuLayout.cardGap),
-              child: Card(
-                child: ListTile(
+        final allUsers = widget.authStore.allUsers;
+        final query = _searchController.text.trim().toLowerCase();
+        final filtered = allUsers.where((user) {
+          if (query.isNotEmpty) {
+            final hay = '${user.name} ${user.email}'.toLowerCase();
+            if (!hay.contains(query)) return false;
+          }
+          return switch (_filter) {
+            _AccountFilter.all => true,
+            _AccountFilter.warga => user.role == UserRole.warga,
+            _AccountFilter.operator => user.role == UserRole.operator,
+            _AccountFilter.petugas => user.role == UserRole.petugas,
+            _AccountFilter.admin => user.role == UserRole.admin,
+            _AccountFilter.suspended => user.isSuspended,
+          };
+        }).toList();
+
+        return Column(
+          children: [
+            Container(
+              color: c.surface,
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              child: TextField(
+                key: const ValueKey('admin-account-search'),
+                controller: _searchController,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Cari nama atau email pengguna...',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  isDense: true,
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 4,
+                    vertical: 10,
                   ),
-                  leading: CircleAvatar(
-                    backgroundColor: roleBg,
-                    child: Icon(user.role.icon, color: roleColor, size: 20),
-                  ),
-                  title: Text(
-                    user.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: c.textPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: Text(
-                    '${user.email} · ${user.role.label}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: c.textMuted, fontSize: 12),
-                  ),
-                  trailing: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: user.isSuspended ? c.dangerSoft : c.primarySoft,
-                      borderRadius: BorderRadius.circular(
-                        KotaKuLayout.radiusChip,
-                      ),
-                    ),
-                    child: Text(
-                      user.isSuspended ? 'Suspended' : 'Aktif',
-                      style: TextStyle(
-                        color: user.isSuspended ? c.danger : c.primary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
+                  suffixIcon: _searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Hapus pencarian',
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {});
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
                 ),
               ),
-            );
-          },
+            ),
+            Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: c.surface,
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final entry in const <(_AccountFilter, String)>[
+                      (_AccountFilter.all, 'Semua'),
+                      (_AccountFilter.warga, 'Warga'),
+                      (_AccountFilter.operator, 'Operator'),
+                      (_AccountFilter.petugas, 'Petugas'),
+                      (_AccountFilter.admin, 'Admin'),
+                      (_AccountFilter.suspended, 'Dinonaktifkan'),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          key: ValueKey('admin-filter-${entry.$1.name}'),
+                          label: Text(entry.$2),
+                          selected: _filter == entry.$1,
+                          onSelected: (_) =>
+                              setState(() => _filter = entry.$1),
+                          showCheckmark: false,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                itemCount: filtered.isEmpty ? 2 : filtered.length + 1,
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _RoleHeaderCard(
+                        title:
+                            'Manajemen Akun (${filtered.length} dari '
+                            '${allUsers.length})',
+                        subtitle:
+                            'Ketuk pengguna untuk mengubah peran atau '
+                            'mengaktifkan / menonaktifkan akun.',
+                        accentColor: isDark ? c.primary : UserRole.admin.color,
+                      ),
+                    );
+                  }
+                  if (filtered.isEmpty) {
+                    return EmptyStateView(
+                      icon: Icons.manage_accounts_outlined,
+                      title: 'Akun tidak ditemukan',
+                      message:
+                          'Tidak ada akun yang cocok dengan filter saat ini.',
+                      actionLabel:
+                          _filter != _AccountFilter.all || query.isNotEmpty
+                          ? 'Reset Filter'
+                          : null,
+                      onAction: () {
+                        _searchController.clear();
+                        setState(() => _filter = _AccountFilter.all);
+                      },
+                    );
+                  }
+                  final user = filtered[index - 1];
+                  final roleColor = isDark ? c.primary : user.role.color;
+                  final roleBg = isDark
+                      ? c.primarySoft
+                      : user.role.color.withValues(alpha: 0.12);
+                  final isSelf = user.id == widget.currentUser.id;
+                  final reason = user.suspendedReason?.trim() ?? '';
+
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: KotaKuLayout.cardGap),
+                    child: Card(
+                      key: ValueKey('admin-account-card-${user.id}'),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => _openEditSheet(user),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              CircleAvatar(
+                                backgroundColor: roleBg,
+                                child: Icon(
+                                  user.role.icon,
+                                  color: roleColor,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          user.name,
+                                          style: TextStyle(
+                                            color: c.textPrimary,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        if (isSelf)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: c.primarySoft,
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              'Anda',
+                                              style: TextStyle(
+                                                color: c.primary,
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      user.email,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: c.textMuted,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: roleBg,
+                                            borderRadius: BorderRadius.circular(
+                                              KotaKuLayout.radiusChip,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            user.role.label,
+                                            style: TextStyle(
+                                              color: roleColor,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: user.isSuspended
+                                                ? c.dangerSoft
+                                                : c.primarySoft,
+                                            borderRadius: BorderRadius.circular(
+                                              KotaKuLayout.radiusChip,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            user.isSuspended
+                                                ? 'Dinonaktifkan'
+                                                : 'Aktif',
+                                            style: TextStyle(
+                                              color: user.isSuspended
+                                                  ? c.danger
+                                                  : c.primary,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (user.isSuspended &&
+                                        reason.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'Alasan: $reason',
+                                        style: TextStyle(
+                                          color: c.danger,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.tune_rounded,
+                                size: 20,
+                                color: c.textMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         );
       },
+    );
+  }
+}
+
+class _AdminEditAccountSheet extends StatefulWidget {
+  const _AdminEditAccountSheet({
+    required this.authStore,
+    required this.currentUser,
+    required this.targetUser,
+  });
+
+  final AuthStore authStore;
+  final AppUser currentUser;
+  final AppUser targetUser;
+
+  @override
+  State<_AdminEditAccountSheet> createState() => _AdminEditAccountSheetState();
+}
+
+class _AdminEditAccountSheetState extends State<_AdminEditAccountSheet> {
+  late UserRole _selectedRole;
+  late bool _isSuspended;
+  late final TextEditingController _reasonController;
+  bool _saving = false;
+  String? _errorMessage;
+
+  bool get _isSelf => widget.targetUser.id == widget.currentUser.id;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedRole = widget.targetUser.role;
+    _isSuspended = widget.targetUser.isSuspended;
+    _reasonController = TextEditingController(
+      text: widget.targetUser.suspendedReason ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _errorMessage = null;
+    });
+
+    final result = await widget.authStore.updateUserByAdminAsync(
+      userId: widget.targetUser.id,
+      role: _selectedRole,
+      isSuspended: _isSuspended,
+      suspendedReason: _isSuspended ? _reasonController.text.trim() : null,
+    );
+
+    if (!mounted) return;
+    if (result.status != AuthStatus.success) {
+      setState(() {
+        _saving = false;
+        _errorMessage = result.message;
+      });
+      return;
+    }
+
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(result.message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        4,
+        16,
+        24 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Kelola Akun Pengguna',
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${widget.targetUser.name} · ${widget.targetUser.email}',
+            style: TextStyle(color: c.textSecondary, fontSize: 13),
+          ),
+          if (_isSelf) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: c.primarySoft,
+                borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+              ),
+              child: Text(
+                'Akun Anda sendiri tidak dapat diturunkan perannya atau dinonaktifkan.',
+                style: TextStyle(
+                  color: c.primary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Text(
+            'Peran Pengguna',
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: UserRole.values.map((role) {
+              final selected = _selectedRole == role;
+              return ChoiceChip(
+                key: ValueKey('admin-edit-role-${role.name}'),
+                label: Text(role.label),
+                selected: selected,
+                onSelected: _isSelf || _saving
+                    ? null
+                    : (_) => setState(() => _selectedRole = role),
+                showCheckmark: false,
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          SwitchListTile(
+            key: const ValueKey('admin-edit-suspend-switch'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Nonaktifkan Akun'),
+            subtitle: const Text(
+              'Pengguna tidak dapat masuk atau melakukan tindakan saat dinonaktifkan.',
+            ),
+            value: _isSuspended,
+            onChanged: _isSelf || _saving
+                ? null
+                : (val) => setState(() => _isSuspended = val),
+          ),
+          if (_isSuspended) ...[
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('admin-edit-suspend-reason'),
+              controller: _reasonController,
+              maxLength: 300,
+              maxLines: 2,
+              enabled: !_saving,
+              decoration: const InputDecoration(
+                labelText: 'Alasan penonaktifan (opsional)',
+                hintText: 'Contoh: Pelanggaran pedoman komunitas berulang',
+              ),
+            ),
+          ],
+          if (_errorMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _errorMessage!,
+              style: TextStyle(color: c.danger, fontSize: 12.5),
+            ),
+          ],
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            key: const ValueKey('admin-save-account-button'),
+            onPressed: _isSelf || _saving ? null : _save,
+            icon: _saving
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.save_outlined, size: 18),
+            label: Text(_saving ? 'Menyimpan...' : 'Simpan Perubahan'),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1237,6 +2433,7 @@ class _RoleProfileTab extends StatelessWidget {
   const _RoleProfileTab({
     required this.user,
     this.authStore,
+    required this.reportStore,
     required this.scopeItems,
     required this.themeMode,
     required this.onThemeModeChanged,
@@ -1245,6 +2442,7 @@ class _RoleProfileTab extends StatelessWidget {
 
   final AppUser user;
   final AuthStore? authStore;
+  final CitizenStore reportStore;
   final List<String> scopeItems;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
@@ -1252,12 +2450,22 @@ class _RoleProfileTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final store = authStore;
+    if (store == null) return _buildContent(context);
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final c = KotaKuColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = isDark ? c.primary : user.role.color;
+    final activeUser = authStore?.currentUser ?? user;
+    final accent = isDark ? c.primary : activeUser.role.color;
     final accentBg = isDark
         ? c.primarySoft
-        : user.role.color.withValues(alpha: 0.12);
+        : activeUser.role.color.withValues(alpha: 0.12);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
@@ -1268,9 +2476,9 @@ class _RoleProfileTab extends StatelessWidget {
             child: Row(
               children: [
                 AuthorAvatar(
-                  name: user.name,
-                  initials: user.initials,
-                  photoUrl: user.photoUrl,
+                  name: activeUser.name,
+                  initials: activeUser.initials,
+                  photoUrl: activeUser.photoUrl,
                   size: 56,
                 ),
                 const SizedBox(width: 14),
@@ -1279,7 +2487,7 @@ class _RoleProfileTab extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        user.name,
+                        activeUser.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1290,7 +2498,7 @@ class _RoleProfileTab extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        user.email,
+                        activeUser.email,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1311,7 +2519,7 @@ class _RoleProfileTab extends StatelessWidget {
                           ),
                         ),
                         child: Text(
-                          '${user.role.label} · ${user.role.subtitle}',
+                          '${activeUser.role.label} · ${activeUser.role.subtitle}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1330,7 +2538,7 @@ class _RoleProfileTab extends StatelessWidget {
                     if (authStore != null) {
                       EditProfileDialog.show(
                         context,
-                        user: user,
+                        user: activeUser,
                         authStore: authStore!,
                       );
                     }
@@ -1435,6 +2643,35 @@ class _RoleProfileTab extends StatelessWidget {
         const SizedBox(height: 12),
         Card(
           child: ListTile(
+            key: const ValueKey('role-settings-button'),
+            leading: Icon(Icons.settings_outlined, color: c.textPrimary),
+            title: Text(
+              'Pengaturan',
+              style: TextStyle(
+                color: c.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              'Tema, bahasa & preferensi aplikasi',
+              style: TextStyle(color: c.textMuted, fontSize: 12),
+            ),
+            trailing: Icon(Icons.chevron_right_rounded, color: c.textMuted),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SettingsPage(
+                  store: reportStore,
+                  themeMode: themeMode,
+                  onThemeModeChanged: onThemeModeChanged,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            key: const ValueKey('role-logout-button'),
             leading: Icon(Icons.logout_rounded, color: c.danger),
             title: Text(
               'Keluar dari Akun',
@@ -1505,45 +2742,64 @@ class _RoleHeaderCard extends StatelessWidget {
 
 class _StatTile extends StatelessWidget {
   const _StatTile({
+    super.key,
     required this.label,
     required this.value,
     required this.color,
+    this.onTap,
   });
 
   final String label;
   final String value;
   final Color color;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              value,
-              style: TextStyle(
-                color: color,
-                fontSize: 22,
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      value,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  if (onTap != null)
+                    Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 13,
+                      color: c.textMuted,
+                    ),
+                ],
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: c.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

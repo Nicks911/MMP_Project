@@ -8,6 +8,7 @@ import '../app/design_tokens.dart';
 import '../config/env_config.dart';
 import '../models/app_user.dart';
 import '../models/city_report.dart';
+import '../services/reverse_geocoding_service.dart';
 import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
 import '../widgets/edit_profile_dialog.dart';
@@ -1104,7 +1105,10 @@ class _HomeTabState extends State<_HomeTab> {
           ),
         );
       } catch (error) {
-        _showMessage('Lokasi tidak dapat diambil: $error');
+        debugPrint('CitizenShell location error: $error');
+        _showMessage(
+          'Lokasi tidak dapat diambil saat ini. Pastikan GPS aktif dan coba lagi.',
+        );
         return;
       }
     }
@@ -1399,12 +1403,49 @@ class _CitizenMapTab extends StatefulWidget {
 class _CitizenMapTabState extends State<_CitizenMapTab> {
   final _mapController = MapController();
   final _searchController = TextEditingController();
+  final _geocodingService = ReverseGeocodingService();
   bool _showSearchInArea = false;
+  bool _isSearchingAddress = false;
 
   @override
   void dispose() {
+    _geocodingService.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _searchAddress(String rawQuery) async {
+    final query = rawQuery.trim();
+    if (query.isEmpty || _isSearchingAddress) return;
+    FocusScope.of(context).unfocus();
+
+    final lower = query.toLowerCase();
+    for (final report in widget.store.reports) {
+      if (report.isDeleted) continue;
+      if (report.address.toLowerCase().contains(lower) ||
+          report.title.toLowerCase().contains(lower)) {
+        _mapController.move(LatLng(report.latitude, report.longitude), 16);
+        return;
+      }
+    }
+
+    setState(() => _isSearchingAddress = true);
+    try {
+      final results = await _geocodingService.searchAddress(query, limit: 1);
+      if (!mounted) return;
+      if (results.isNotEmpty) {
+        final place = results.first;
+        _mapController.move(LatLng(place.latitude, place.longitude), 16);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Lokasi "$query" tidak ditemukan.')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSearchingAddress = false);
+      }
+    }
   }
 
   @override
@@ -1514,22 +1555,29 @@ class _CitizenMapTabState extends State<_CitizenMapTab> {
                       Expanded(
                         child: TextField(
                           controller: _searchController,
-                          decoration: const InputDecoration(
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
                             hintText: 'Cari alamat atau lokasi...',
                             border: InputBorder.none,
                             enabledBorder: InputBorder.none,
                             focusedBorder: InputBorder.none,
-                            contentPadding: EdgeInsets.symmetric(vertical: 12),
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                            ),
+                            suffixIcon: _isSearchingAddress
+                                ? const Padding(
+                                    padding: EdgeInsets.all(12),
+                                    child: SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                  )
+                                : null,
                           ),
-                          onSubmitted: (query) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Mencari "$query" di OpenStreetMap Nominatim...',
-                                ),
-                              ),
-                            );
-                          },
+                          onSubmitted: _searchAddress,
                         ),
                       ),
                     ],
@@ -1820,136 +1868,150 @@ class _ProfileTabState extends State<_ProfileTab> {
         const SizedBox(height: 10),
         ListenableBuilder(
           listenable: widget.store,
-          builder: (context, _) => Column(
-            children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 14,
-                    horizontal: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _ProfileStat(
-                          label: 'Laporan',
-                          value: '${widget.store.myReports.length}',
+          builder: (context, _) {
+            final myReports = widget.store.myReports;
+            final totalVotes = myReports.fold(0, (sum, r) => sum + r.votes);
+            final earnedBadges = <(IconData, String)>[
+              if (myReports.isNotEmpty)
+                (Icons.workspace_premium_rounded, 'Pelapor Aktif'),
+              if (myReports.any((r) => r.category == 'Jalan'))
+                (Icons.shield_moon_outlined, 'Penjaga Jalan'),
+              if (user.points >= 50 || totalVotes >= 10)
+                (Icons.favorite_outline_rounded, 'Warga Peduli'),
+            ];
+            return Column(
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 14,
+                      horizontal: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _ProfileStat(
+                            label: 'Laporan',
+                            value: '${myReports.length}',
+                          ),
                         ),
-                      ),
-                      Container(width: 1, height: 36, color: c.border),
-                      Expanded(
-                        child: _ProfileStat(
-                          label: 'Dukungan',
-                          value:
-                              '${widget.store.myReports.fold(0, (sum, r) => sum + r.votes)}',
+                        Container(width: 1, height: 36, color: c.border),
+                        Expanded(
+                          child: _ProfileStat(
+                            label: 'Dukungan',
+                            value: '$totalVotes',
+                          ),
                         ),
-                      ),
-                      Container(width: 1, height: 36, color: c.border),
-                      Expanded(
-                        child: _ProfileStat(
-                          label: 'Poin',
-                          value: '${user.points}',
+                        Container(width: 1, height: 36, color: c.border),
+                        Expanded(
+                          child: _ProfileStat(
+                            label: 'Poin',
+                            value: '${user.points}',
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 10),
+                const SizedBox(height: 10),
 
-              // Contributor Badges Row
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
+                // Contributor Badges Row
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Lencana Kontributor',
+                          style: TextStyle(
+                            color: c.textSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        if (earnedBadges.isEmpty)
+                          Text(
+                            'Kirim laporan pertama Anda untuk mendapatkan lencana kontributor.',
+                            style: TextStyle(
+                              color: c.textMuted,
+                              fontSize: 13,
+                            ),
+                          )
+                        else
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              for (final (icon, label) in earnedBadges)
+                                _BadgeChip(icon: icon, label: label),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Lencana Kontributor',
-                        style: TextStyle(
-                          color: c.textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                      ListTile(
+                        key: const ValueKey('citizen-my-reports-button'),
+                        leading: Icon(Icons.assignment_outlined, color: c.primary),
+                        title: const Text('Laporanku'),
+                        subtitle: Text(
+                          '${myReports.length} laporan yang Anda kirim',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => MyReportsPage(store: widget.store),
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      const Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          _BadgeChip(
-                            icon: Icons.workspace_premium_rounded,
-                            label: 'Pelapor Aktif',
+                      const Divider(height: 1, indent: 56),
+                      ListTile(
+                        leading: Icon(
+                          Icons.notifications_none_rounded,
+                          color: c.primary,
+                        ),
+                        title: const Text('Notifikasi'),
+                        subtitle: Text(
+                          '${widget.store.unreadNotificationCountForRole(user.role)} belum dibaca',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => NotificationPage(
+                              store: widget.store,
+                              currentUser: user,
+                              authStore: widget.authStore,
+                            ),
                           ),
-                          _BadgeChip(
-                            icon: Icons.shield_moon_outlined,
-                            label: 'Penjaga Jalan',
+                        ),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      ListTile(
+                        leading: Icon(Icons.settings_outlined, color: c.primary),
+                        title: const Text('Pengaturan'),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => SettingsPage(
+                              store: widget.store,
+                              themeMode: widget.themeMode,
+                              onThemeModeChanged: widget.onThemeModeChanged,
+                            ),
                           ),
-                          _BadgeChip(
-                            icon: Icons.favorite_outline_rounded,
-                            label: 'Warga Peduli',
-                          ),
-                        ],
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                child: Column(
-                  children: [
-                    ListTile(
-                      key: const ValueKey('citizen-my-reports-button'),
-                      leading: Icon(Icons.assignment_outlined, color: c.primary),
-                      title: const Text('Laporanku'),
-                      subtitle: Text(
-                        '${widget.store.myReports.length} laporan yang Anda kirim',
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => MyReportsPage(store: widget.store),
-                        ),
-                      ),
-                    ),
-                    const Divider(height: 1, indent: 56),
-                    ListTile(
-                      leading: Icon(
-                        Icons.notifications_none_rounded,
-                        color: c.primary,
-                      ),
-                      title: const Text('Notifikasi'),
-                      subtitle: Text(
-                        '${widget.store.unreadNotificationCount} belum dibaca',
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => NotificationPage(store: widget.store),
-                        ),
-                      ),
-                    ),
-                    const Divider(height: 1, indent: 56),
-                    ListTile(
-                      leading: Icon(Icons.settings_outlined, color: c.primary),
-                      title: const Text('Pengaturan'),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => SettingsPage(
-                            store: widget.store,
-                            themeMode: widget.themeMode,
-                            onThemeModeChanged: widget.onThemeModeChanged,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
         const SizedBox(height: KotaKuLayout.sectionGap),
         const _SectionTitle('Akun'),

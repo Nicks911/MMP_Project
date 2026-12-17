@@ -330,6 +330,8 @@ void main() {
           250,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(targetCard);
+        await tester.pumpAndSettle();
         await tester.tap(targetCard);
         await tester.pumpAndSettle();
 
@@ -347,6 +349,10 @@ void main() {
         expect(find.byType(OperatorAssignmentPage), findsOneWidget);
         expect(find.text('Taman Cempaka, Bandung'), findsOneWidget);
 
+        await _scrollAndTap(
+          tester,
+          find.byKey(const ValueKey('select-officer-user-petugas-1')),
+        );
         await _scrollAndTap(
           tester,
           find.byKey(const ValueKey('priority-high')),
@@ -685,6 +691,8 @@ void main() {
           scrollable: feedScrollable,
         );
         expect(loadMore, findsOneWidget);
+        await tester.ensureVisible(loadMore);
+        await tester.pumpAndSettle();
         await tester.tap(loadMore);
         await tester.pumpAndSettle();
 

@@ -89,7 +89,7 @@ class GoogleAuthService {
   ///   and exchanges the Google ID token for a Firebase [UserCredential].
   Future<UserCredential> signInWithFirebase(
     FirebaseAuth firebaseAuth, {
-    Duration timeout = const Duration(seconds: 30),
+    Duration timeout = const Duration(seconds: 120),
   }) async {
     if (kIsWeb) {
       final provider = GoogleAuthProvider()
@@ -122,8 +122,7 @@ class GoogleAuthService {
       if (idToken == null || idToken.isEmpty) {
         throw const GoogleAuthFailure(
           GoogleAuthFailureKind.missingIdToken,
-          'Token identitas Google tidak diterima. Pastikan konfigurasi Web '
-          'Client ID (google-services.json) sudah sesuai.',
+          'Autentikasi Google tidak dapat diselesaikan. Silakan coba lagi.',
         );
       }
 
@@ -171,9 +170,8 @@ class GoogleAuthService {
       case GoogleSignInExceptionCode.providerConfigurationError:
         return const GoogleAuthFailure(
           GoogleAuthFailureKind.configurationError,
-          'Konfigurasi Google Sign-In belum lengkap. Pastikan SHA-1/SHA-256 '
-          'sudah ditambahkan di Firebase Console dan file google-services.json '
-          'terbaru sudah dipasang.',
+          'Layanan masuk dengan Google sedang tidak tersedia. Silakan masuk '
+          'menggunakan email dan kata sandi.',
         );
       case GoogleSignInExceptionCode.interrupted:
       case GoogleSignInExceptionCode.uiUnavailable:
@@ -183,11 +181,10 @@ class GoogleAuthService {
         );
       default:
         final desc = e.description?.trim();
-        return GoogleAuthFailure(
+        debugPrint('GoogleAuthService error: ${e.code} $desc');
+        return const GoogleAuthFailure(
           GoogleAuthFailureKind.unknown,
-          (desc != null && desc.isNotEmpty)
-              ? 'Gagal masuk dengan Google: $desc'
-              : 'Gagal masuk dengan Google. Silakan coba lagi.',
+          'Gagal masuk dengan Google. Silakan coba lagi.',
         );
     }
   }

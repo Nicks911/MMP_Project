@@ -60,7 +60,6 @@ class _CreateReportPageState extends State<CreateReportPage> {
   bool _isLocating = false;
   bool _isResolvingAddress = false;
   bool _isAnalyzingAi = false;
-  bool _isListeningVoice = false;
   bool _submitted = false;
   String? _addressStatusMessage;
   int _geocodeRequestId = 0;
@@ -268,7 +267,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
       children: [
         const _FormHeading(
           title: 'Foto Bukti Lapangan',
-          description: 'Ambil atau pilih foto kondisi masalah (rasio 16:9).',
+          description: 'Ambil atau pilih foto kondisi masalah di lokasi.',
         ),
         const SizedBox(height: 12),
         AspectRatio(
@@ -350,7 +349,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
                   )
                 : Icon(Icons.auto_awesome_rounded, color: c.primary, size: 18),
             label: Text(
-              _isAnalyzingAi ? 'Menganalisis Foto...' : 'Analisis dengan AI',
+              _isAnalyzingAi ? 'Menyusun Draf...' : 'Bantu Isi Draf',
               style: TextStyle(color: c.primary),
             ),
           ),
@@ -431,23 +430,14 @@ class _CreateReportPageState extends State<CreateReportPage> {
         ),
         if (_location != null) ...[
           const SizedBox(height: 6),
-          Row(
-            children: [
-              Text(
-                'GPS: ${_location!.latitude.toStringAsFixed(5)}, '
-                '${_location!.longitude.toStringAsFixed(5)}',
-                style: TextStyle(
-                  color: c.textMuted,
-                  fontSize: 12,
-                  fontFamily: 'monospace',
-                ),
-              ),
-              const Spacer(),
-              Text(
-                'Arah Kompas: Timur Laut 45°',
-                style: TextStyle(color: c.textMuted, fontSize: 12),
-              ),
-            ],
+          Text(
+            'GPS: ${_location!.latitude.toStringAsFixed(5)}, '
+            '${_location!.longitude.toStringAsFixed(5)}',
+            style: TextStyle(
+              color: c.textMuted,
+              fontSize: 12,
+              fontFamily: 'monospace',
+            ),
           ),
         ],
         const SizedBox(height: 14),
@@ -594,18 +584,10 @@ class _CreateReportPageState extends State<CreateReportPage> {
             minLines: 4,
             maxLines: 6,
             textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(
+            decoration: const InputDecoration(
               labelText: 'Deskripsi',
               hintText: 'Jelaskan kondisi, waktu, atau dampaknya...',
               alignLabelWithHint: true,
-              suffixIcon: IconButton(
-                tooltip: 'Input Suara',
-                onPressed: _toggleVoiceInput,
-                icon: Icon(
-                  _isListeningVoice ? Icons.mic_rounded : Icons.mic_none_rounded,
-                  color: _isListeningVoice ? c.danger : c.primary,
-                ),
-              ),
             ),
             validator: (value) {
               final description = value?.trim() ?? '';
@@ -759,7 +741,10 @@ class _CreateReportPageState extends State<CreateReportPage> {
       );
       if (photo != null && mounted) setState(() => _photo = photo);
     } catch (error) {
-      if (mounted) _showMessage('Tidak dapat membuka foto: $error');
+      debugPrint('CreateReportPage._choosePhoto error: $error');
+      if (mounted) {
+        _showMessage('Tidak dapat membuka foto. Silakan coba lagi.');
+      }
     }
   }
 
@@ -778,23 +763,9 @@ class _CreateReportPageState extends State<CreateReportPage> {
       _descriptionController.text = aiResult['description'] as String;
     });
 
-    _showMessage('AI berhasil menganalisis foto dan mengisi draf laporan.');
-  }
-
-  void _toggleVoiceInput() {
-    setState(() => _isListeningVoice = !_isListeningVoice);
-    if (_isListeningVoice) {
-      _showMessage('Mendengarkan pendiktean suara...');
-      Future.delayed(const Duration(seconds: 2), () {
-        if (mounted && _isListeningVoice) {
-          setState(() {
-            _descriptionController.text +=
-                ' Kondisi perlu penanganan segera oleh petugas.';
-            _isListeningVoice = false;
-          });
-        }
-      });
-    }
+    _showMessage(
+      'Draf laporan berhasil disusun. Silakan periksa kembali sebelum mengirim.',
+    );
   }
 
   void _selectLocation(LatLng point) {
@@ -905,7 +876,12 @@ class _CreateReportPageState extends State<CreateReportPage> {
       }
       _autofillAddressFor(point, debounce: false);
     } catch (error) {
-      if (mounted) _showMessage('Lokasi tidak dapat diambil: $error');
+      debugPrint('CreateReportPage._useCurrentLocation error: $error');
+      if (mounted) {
+        _showMessage(
+          'Lokasi tidak dapat diambil saat ini. Pilih titik langsung pada peta.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLocating = false);
     }
@@ -984,18 +960,17 @@ class _CreateReportPageState extends State<CreateReportPage> {
 
       _submitted = true;
       widget.store.clearDraft();
-      final feedback = result.syncedToFirestore
-          ? 'Laporan berhasil diunggah ke Firestore.'
-          : result.savedOffline
-          ? 'Laporan disimpan offline dan akan disinkronkan saat online.'
+      final feedback = result.savedOffline
+          ? 'Laporan disimpan sementara dan akan dikirim saat koneksi tersedia.'
           : 'Laporan berhasil dikirim.';
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
       messenger.showSnackBar(SnackBar(content: Text(feedback)));
     } catch (error) {
+      debugPrint('CreateReportPage._submit error: $error');
       if (!mounted) return;
       setState(() => _busy = false);
-      _showMessage('Terjadi kesalahan saat mengunggah laporan: $error');
+      _showMessage('Terjadi kesalahan saat mengirim laporan. Silakan coba lagi.');
     }
   }
 

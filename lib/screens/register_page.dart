@@ -144,10 +144,11 @@ class _RegisterPageState extends State<RegisterPage> {
         _errorMessage = result.message;
       });
     } catch (error) {
+      debugPrint('RegisterPage._submit error: $error');
       if (!mounted) return;
       setState(() {
         _submitting = false;
-        _errorMessage = 'Gagal mendaftar: $error';
+        _errorMessage = 'Gagal menyelesaikan pendaftaran. Silakan coba lagi.';
       });
     } finally {
       if (mounted && _submitting) {
@@ -189,10 +190,11 @@ class _RegisterPageState extends State<RegisterPage> {
         _errorMessage = result.message;
       });
     } catch (error) {
+      debugPrint('RegisterPage._submitGoogle error: $error');
       if (!mounted) return;
       setState(() {
         _googleSubmitting = false;
-        _errorMessage = 'Gagal mendaftar dengan Google: $error';
+        _errorMessage = 'Gagal mendaftar dengan Google. Silakan coba lagi.';
       });
     } finally {
       if (mounted && _googleSubmitting) {
@@ -239,8 +241,6 @@ class _RegisterPageState extends State<RegisterPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const RoleInfoNotice(),
-                              const SizedBox(height: 16),
                               TextFormField(
                                 key: const ValueKey('register-name-input'),
                                 controller: _nameController,

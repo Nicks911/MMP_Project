@@ -89,7 +89,9 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
       debugPrint('EditProfileDialog._pickImage note: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal memilih gambar: $e')),
+          const SnackBar(
+            content: Text('Tidak dapat memilih gambar. Silakan coba lagi.'),
+          ),
         );
       }
     }
@@ -131,10 +133,15 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
         );
       }
     } catch (error) {
+      debugPrint('EditProfileDialog._save error: $error');
       if (!mounted) return;
       setState(() => _busy = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Terjadi kesalahan: $error')),
+        const SnackBar(
+          content: Text(
+            'Terjadi kesalahan saat menyimpan profil. Silakan coba lagi.',
+          ),
+        ),
       );
     }
   }

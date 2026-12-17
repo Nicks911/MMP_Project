@@ -73,7 +73,7 @@ void main() {
       expect(find.byKey(const ValueKey('comment-input')), findsNothing);
       expect(find.byKey(const ValueKey('guest-comment-gate')), findsOneWidget);
 
-      // Tapping Masuk from detail page opens LoginPage with demo credentials & Continue as Guest
+      // Tapping Masuk from detail page opens LoginPage with Continue as Guest and hides demo credentials by default
       final detailLogin = find.byKey(const ValueKey('detail-guest-login-button'));
       await tester.scrollUntilVisible(
         detailLogin,
@@ -86,11 +86,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(LoginPage), findsOneWidget);
-      expect(find.byKey(const ValueKey('demo-credentials-card')), findsOneWidget);
-      expect(find.text('warga@kotaku.id'), findsOneWidget);
-      expect(find.text('operator@kotaku.id'), findsOneWidget);
-      expect(find.text('petugas@kotaku.id'), findsOneWidget);
-      expect(find.text('admin@kotaku.id'), findsOneWidget);
+      expect(find.byKey(const ValueKey('demo-credentials-card')), findsNothing);
 
       // Can return to Guest mode from LoginPage
       final continueGuest = find.byKey(
@@ -193,19 +189,19 @@ void main() {
       (
         'operator@kotaku.id',
         'Operator#2026',
-        'Dashboard Operator · KotaKu Lapor',
+        'perlu ditugaskan',
         'Antrean Penugasan',
       ),
       (
         'petugas@kotaku.id',
         'Petugas#2026',
-        'Dashboard Petugas · KotaKu Lapor',
+        'tugas aktif',
         'Tugas Saya',
       ),
       (
         'admin@kotaku.id',
         'Admin#2026',
-        'Dashboard Admin · KotaKu Lapor',
+        'eskalasi moderasi',
         'Moderasi Konten',
       ),
     ];
@@ -214,16 +210,32 @@ void main() {
     await tester.pumpWidget(KotaKuApp(authStore: authStore));
     await tester.pumpAndSettle();
 
-    for (final (email, password, expectedSubtitle, centerTitle) in roleCases) {
+    for (final (email, password, subtitleFragment, centerTitle) in roleCases) {
       await _loginWithCredentials(tester, email: email, password: password);
 
       expect(find.byType(RoleDashboardShell), findsOneWidget);
-      expect(find.text(expectedSubtitle), findsOneWidget);
+      expect(find.textContaining(subtitleFragment), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('role-center-action')));
       await tester.pumpAndSettle();
       expect(find.text(centerTitle), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('role-logout-button')));
+      await tester.tap(find.text('Profil'));
+      await tester.pumpAndSettle();
+
+      final logoutBtn = find.byKey(const ValueKey('role-logout-button'));
+      await tester.scrollUntilVisible(
+        logoutBtn,
+        150,
+        scrollable: find
+            .descendant(
+              of: find.byType(IndexedStack),
+              matching: find.byType(Scrollable),
+            )
+            .last,
+      );
+      await tester.ensureVisible(logoutBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(logoutBtn);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Keluar').last);
       await tester.pumpAndSettle();

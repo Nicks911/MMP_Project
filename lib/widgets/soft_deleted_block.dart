@@ -35,7 +35,7 @@ class SoftDeletedBlock extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            '<telah dihapus admin>',
+            'Konten telah dihapus oleh admin',
             style: TextStyle(
               color: c.textMuted,
               fontSize: isCompact ? 12 : 13,

@@ -162,7 +162,7 @@ class _MyReportsPageState extends State<MyReportsPage>
             icon: Icons.check_circle_outline_rounded,
             title: 'Belum ada laporan selesai',
             message:
-                'Laporan yang telah diverifikasi Operator akan tampil di sini.',
+                'Laporan yang telah selesai ditangani akan tampil di sini.',
           ),
         ],
       );

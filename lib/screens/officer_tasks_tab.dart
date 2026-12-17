@@ -45,6 +45,20 @@ class _OfficerTaskListTabState extends State<OfficerTaskListTab> {
       animation: widget.store,
       builder: (context, _) {
         final allTasks = widget.store.activeTasksForOfficer(widget.officer.id);
+        final pendingCount = allTasks
+            .where(
+              (r) =>
+                  r.assignment?.status == AssignmentStatus.pendingAcceptance,
+            )
+            .length;
+        final revisionCount = allTasks
+            .where(
+              (r) => r.assignment?.status == AssignmentStatus.needsRevision,
+            )
+            .length;
+        final activeWorkCount = allTasks
+            .where((r) => r.assignment?.status == AssignmentStatus.inProgress)
+            .length;
         final filtered = _filter == null
             ? allTasks
             : allTasks
@@ -53,6 +67,60 @@ class _OfficerTaskListTabState extends State<OfficerTaskListTab> {
 
         return Column(
           children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              decoration: BoxDecoration(
+                color: c.surface,
+                border: Border(bottom: BorderSide(color: c.border, width: 1)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _OfficerSummaryTile(
+                      key: const ValueKey('officer-summary-pending'),
+                      label: 'Tugas Baru',
+                      count: pendingCount,
+                      selected: _filter == AssignmentStatus.pendingAcceptance,
+                      onTap: () => setState(() {
+                        _filter =
+                            _filter == AssignmentStatus.pendingAcceptance
+                            ? null
+                            : AssignmentStatus.pendingAcceptance;
+                      }),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _OfficerSummaryTile(
+                      key: const ValueKey('officer-summary-revision'),
+                      label: 'Perlu Revisi',
+                      count: revisionCount,
+                      urgent: revisionCount > 0,
+                      selected: _filter == AssignmentStatus.needsRevision,
+                      onTap: () => setState(() {
+                        _filter = _filter == AssignmentStatus.needsRevision
+                            ? null
+                            : AssignmentStatus.needsRevision;
+                      }),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _OfficerSummaryTile(
+                      key: const ValueKey('officer-summary-inProgress'),
+                      label: 'Dikerjakan',
+                      count: activeWorkCount,
+                      selected: _filter == AssignmentStatus.inProgress,
+                      onTap: () => setState(() {
+                        _filter = _filter == AssignmentStatus.inProgress
+                            ? null
+                            : AssignmentStatus.inProgress;
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             Container(
               height: 54,
               decoration: BoxDecoration(
@@ -70,19 +138,68 @@ class _OfficerTaskListTabState extends State<OfficerTaskListTab> {
                 itemBuilder: (context, index) {
                   final (status, label) = _filters[index];
                   final selected = _filter == status;
+                  final count = status == null
+                      ? allTasks.length
+                      : allTasks
+                            .where((r) => r.assignment?.status == status)
+                            .length;
+                  final isUrgentRevision =
+                      status == AssignmentStatus.needsRevision && count > 0;
+                  final chipBg = selected
+                      ? (isUrgentRevision ? c.dangerSoft : c.primarySoft)
+                      : (isUrgentRevision
+                            ? c.dangerSoft.withValues(alpha: 0.5)
+                            : c.surfaceSubtle);
+                  final chipBorder = selected
+                      ? (isUrgentRevision ? c.danger : c.primary)
+                      : (isUrgentRevision
+                            ? c.danger.withValues(alpha: 0.45)
+                            : Colors.transparent);
+                  final chipFg = selected
+                      ? (isUrgentRevision ? c.danger : c.primary)
+                      : (isUrgentRevision ? c.danger : c.textSecondary);
+
                   return ChoiceChip(
-                    label: Text(label),
+                    label: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(label),
+                        if (count > 0) ...[
+                          const SizedBox(width: 5),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? chipFg
+                                  : chipFg.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '$count',
+                              style: TextStyle(
+                                color: selected ? Colors.white : chipFg,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                     selected: selected,
                     onSelected: (_) => setState(() => _filter = status),
                     showCheckmark: false,
-                    selectedColor: c.primarySoft,
-                    backgroundColor: c.surfaceSubtle,
-                    side: BorderSide(
-                      color: selected ? c.primary : Colors.transparent,
-                    ),
+                    selectedColor: chipBg,
+                    backgroundColor: chipBg,
+                    side: BorderSide(color: chipBorder),
                     labelStyle: TextStyle(
-                      color: selected ? c.primary : c.textSecondary,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: chipFg,
+                      fontWeight: selected || isUrgentRevision
+                          ? FontWeight.w600
+                          : FontWeight.w500,
                       fontSize: 12,
                     ),
                   );
@@ -233,7 +350,6 @@ class _OfficerTaskCard extends StatelessWidget {
                     children: [
                       AssignmentStatusBadge(status: assignment.status),
                       AssignmentPriorityBadge(priority: assignment.priority),
-                      StatusBadge(status: report.status),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -318,9 +434,124 @@ class _OfficerTaskCard extends StatelessWidget {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Icon(
+                        isRevision
+                            ? Icons.edit_note_rounded
+                            : Icons.arrow_forward_rounded,
+                        size: 14,
+                        color: isRevision ? c.danger : c.primary,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          _actionCueFor(assignment.status),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isRevision
+                                ? c.danger
+                                : (assignment.status ==
+                                              AssignmentStatus
+                                                  .awaitingVerification ||
+                                          assignment.status ==
+                                              AssignmentStatus.verified
+                                      ? c.textMuted
+                                      : c.primary),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _actionCueFor(AssignmentStatus status) {
+    return switch (status) {
+      AssignmentStatus.pendingAcceptance => 'Ketuk untuk terima tugas',
+      AssignmentStatus.accepted => 'Ketuk untuk mulai pengerjaan',
+      AssignmentStatus.inProgress => 'Unggah bukti penanganan',
+      AssignmentStatus.needsRevision => 'Segera perbaiki bukti',
+      AssignmentStatus.awaitingVerification => 'Menunggu verifikasi Operator',
+      AssignmentStatus.verified => 'Selesai terverifikasi',
+    };
+  }
+}
+
+class _OfficerSummaryTile extends StatelessWidget {
+  const _OfficerSummaryTile({
+    super.key,
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+    this.urgent = false,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool urgent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    final bg = urgent
+        ? c.dangerSoft
+        : (selected ? c.primarySoft : c.surfaceSubtle);
+    final fg = urgent ? c.danger : (selected ? c.primary : c.textPrimary);
+    final border = selected
+        ? (urgent ? c.danger : c.primary)
+        : (urgent ? c.danger.withValues(alpha: 0.45) : c.border);
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+            border: Border.all(color: border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$count',
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  height: 1.1,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: urgent ? c.danger : c.textSecondary,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
         ),
       ),

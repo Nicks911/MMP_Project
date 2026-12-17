@@ -92,6 +92,34 @@ void main() {
       final howToReply = store.chatHistory.last;
       expect(howToReply.text, contains('Untuk melaporkan kerusakan **Jalan atau Trotoar**'));
     });
+
+    test('does not duplicate user chat message and avoids internal jargon or raw asterisks', () {
+      final store = CitizenStore();
+      addTearDown(store.dispose);
+
+      store.sendChatMessage('Bagaimana mode offline bekerja?');
+      final userMessages = store.chatHistory.where((m) => m.isUser).toList();
+      expect(userMessages, hasLength(1));
+      expect(store.chatHistory, hasLength(2));
+
+      for (final prompt in [
+        'Bagaimana mode offline bekerja?',
+        'Bagaimana fitur AI membantu?',
+        'Apa saja peran di aplikasi?',
+        'Bagaimana cara lapor anonim?',
+      ]) {
+        store.clearChatHistory();
+        store.sendChatMessage(prompt);
+        final reply = store.chatHistory.last;
+        expect(reply.isUser, isFalse);
+        expect(reply.text, isNot(contains('Firestore')));
+        expect(reply.text, isNot(contains('SQLite')));
+        expect(reply.text, isNot(contains('Cloudinary')));
+        expect(reply.text, isNot(contains('Gemini')));
+        expect(reply.text, isNot(contains('soft-delete')));
+        expect(reply.text, isNot(contains(RegExp(r'(?<!\*)\*(?!\*)'))));
+      }
+    });
   });
 
   group('AiAssistantPage keyword & range picker UI', () {
@@ -118,6 +146,44 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Saluran air tersumbat sampah plastik'), findsWidgets);
+    });
+
+    testWidgets('renders bold and italic spans without leaking raw asterisk characters', (
+      tester,
+    ) async {
+      final store = CitizenStore();
+      addTearDown(store.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildKotaKuTheme(Brightness.light),
+          home: AiAssistantPage(store: store),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byType(TextField),
+        'Bagaimana cara **lapor** secara *anonim*?',
+      );
+      await tester.tap(find.byTooltip('Kirim pesan'));
+      await tester.pumpAndSettle();
+
+      expect(store.chatHistory.where((m) => m.isUser), hasLength(1));
+      expect(
+        find.textContaining('Privasi & Laporan Anonim', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.textContaining('*', findRichText: true), findsNothing);
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, 600));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Bagaimana cara lapor secara anonim?', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.textContaining('*', findRichText: true), findsNothing);
     });
   });
 }

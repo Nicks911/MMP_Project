@@ -158,13 +158,6 @@ class _OperatorVerificationPageState extends State<OperatorVerificationPage> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
               children: [
-                if (canShowBeforeAfter) ...[
-                  BeforeAfterSlider(
-                    beforePath: report.photoPath!,
-                    afterPath: assignment.evidencePhotoPaths.first,
-                  ),
-                  const SizedBox(height: 12),
-                ],
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(14),
@@ -218,32 +211,41 @@ class _OperatorVerificationPageState extends State<OperatorVerificationPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                if (isAwaiting)
-                  _VerificationDecisionCard(
-                    outcome: assignment.outcome,
-                    onApproveDone: () =>
-                        _approveFinalStatus(report, ReportStatus.done),
-                    onApproveCannotResolve: () => _approveFinalStatus(
-                      report,
-                      ReportStatus.cannotResolve,
-                    ),
-                    onRequestRevision: () => _openRevisionDialog(report),
-                  )
-                else
-                  _NonAwaitingNoticeCard(assignment: assignment, report: report),
-                const SizedBox(height: 12),
-                _OfficerIdentityAndNotesCard(assignment: assignment),
-                const SizedBox(height: 12),
+                if (canShowBeforeAfter) ...[
+                  BeforeAfterSlider(
+                    beforePath: report.photoPath!,
+                    afterPath: assignment.evidencePhotoPaths.first,
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 _EvidenceGalleryCard(
                   evidencePaths: assignment.evidencePhotoPaths,
                 ),
+                const SizedBox(height: 12),
+                _OfficerIdentityAndNotesCard(assignment: assignment),
                 if (assignment.revisionNote.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   _RevisionHistoryCard(note: assignment.revisionNote),
                 ],
+                if (!isAwaiting) ...[
+                  const SizedBox(height: 12),
+                  _NonAwaitingNoticeCard(assignment: assignment, report: report),
+                ],
               ],
             ),
           ),
+          bottomNavigationBar: isAwaiting
+              ? _VerificationBottomDock(
+                  outcome: assignment.outcome,
+                  onApproveDone: () =>
+                      _approveFinalStatus(report, ReportStatus.done),
+                  onApproveCannotResolve: () => _approveFinalStatus(
+                    report,
+                    ReportStatus.cannotResolve,
+                  ),
+                  onRequestRevision: () => _openRevisionDialog(report),
+                )
+              : null,
         );
       },
     );
@@ -535,8 +537,8 @@ class _RevisionHistoryCard extends StatelessWidget {
   }
 }
 
-class _VerificationDecisionCard extends StatelessWidget {
-  const _VerificationDecisionCard({
+class _VerificationBottomDock extends StatelessWidget {
+  const _VerificationBottomDock({
     required this.outcome,
     required this.onApproveDone,
     required this.onApproveCannotResolve,
@@ -552,60 +554,68 @@ class _VerificationDecisionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
     final constrainedSuggested = outcome == OfficerWorkOutcome.constrained;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.44;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Keputusan Verifikasi Operator',
-              style: TextStyle(
-                color: c.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: Border(top: BorderSide(color: c.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  constrainedSuggested
+                      ? 'Petugas melapor kendala. Tetapkan status akhir:'
+                      : 'Keputusan Verifikasi Operator',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: constrainedSuggested ? c.warningFg : c.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  key: const ValueKey('operator-verify-done-button'),
+                  onPressed: onApproveDone,
+                  icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                  label: const Text('Setujui: Selesai'),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const ValueKey('operator-verify-cannot-resolve-button'),
+                      onPressed: onApproveCannotResolve,
+                      icon: const Icon(Icons.block_rounded, size: 16),
+                      label: const Text('Tidak Selesai'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('operator-request-revision-button'),
+                      onPressed: onRequestRevision,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: c.danger,
+                        side: BorderSide(color: c.danger.withValues(alpha: 0.5)),
+                      ),
+                      icon: const Icon(Icons.replay_rounded, size: 16),
+                      label: const Text('Minta Revisi'),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              constrainedSuggested
-                  ? 'Petugas melaporkan adanya kendala lapangan. Periksa alasan '
-                      'dan bukti sebelum menetapkan status akhir.'
-                  : 'Periksa kesesuaian foto bukti dengan lokasi masalah sebelum '
-                      'menetapkan status publik akhir.',
-              style: TextStyle(
-                color: c.textSecondary,
-                fontSize: 12.5,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              key: const ValueKey('operator-verify-done-button'),
-              onPressed: onApproveDone,
-              icon: const Icon(Icons.check_circle_outline_rounded),
-              label: const Text('Setujui: Selesai'),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              key: const ValueKey('operator-verify-cannot-resolve-button'),
-              onPressed: onApproveCannotResolve,
-              icon: const Icon(Icons.block_rounded),
-              label: const Text('Tetapkan: Tidak Dapat Diselesaikan'),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              key: const ValueKey('operator-request-revision-button'),
-              onPressed: onRequestRevision,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: c.danger,
-                side: BorderSide(color: c.danger.withValues(alpha: 0.5)),
-              ),
-              icon: const Icon(Icons.replay_rounded),
-              label: const Text('Minta Revisi (Status Tetap Diproses)'),
-            ),
-          ],
+          ),
         ),
       ),
     );

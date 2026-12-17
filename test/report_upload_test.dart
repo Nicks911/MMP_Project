@@ -172,7 +172,8 @@ void main() {
 
       expect(result.success, isFalse);
       expect(result.syncedToFirestore, isFalse);
-      expect(result.errorMessage, contains('Izin ditolak Firestore'));
+      expect(result.errorMessage, contains('Izin ditolak'));
+      expect(result.errorMessage, isNot(contains('Firestore')));
       expect(store.reports.any((r) => r.id == 'fs-report-1'), isFalse);
 
       store.dispose();

@@ -452,6 +452,118 @@ class CitizenStore extends ChangeNotifier {
     return List.unmodifiable(tasks);
   }
 
+  /// Number of unverified active tasks currently held by [officerId].
+  int activeTaskCountForOfficer(String officerId) {
+    return _reports
+        .where(
+          (report) =>
+              !report.isDeleted &&
+              report.assignment?.officerId == officerId &&
+              report.assignment!.status != AssignmentStatus.verified,
+        )
+        .length;
+  }
+
+  /// Number of tasks needing evidence revision currently held by [officerId].
+  int needsRevisionCountForOfficer(String officerId) {
+    return _reports
+        .where(
+          (report) =>
+              !report.isDeleted &&
+              report.assignment?.officerId == officerId &&
+              report.assignment!.status == AssignmentStatus.needsRevision,
+        )
+        .length;
+  }
+
+  /// Operator queue: public reports awaiting first officer assignment.
+  List<CityReport> get unassignedReports {
+    final list = _reports
+        .where(
+          (report) =>
+              !report.isDeleted &&
+              report.status == ReportStatus.reported &&
+              report.assignment == null,
+        )
+        .toList();
+    list.sort((a, b) {
+      final sevCompare = b.severity.compareTo(a.severity);
+      if (sevCompare != 0) return sevCompare;
+      return b.createdAt.compareTo(a.createdAt);
+    });
+    return List.unmodifiable(list);
+  }
+
+  /// Operator queue: assigned tasks waiting for the officer's acceptance.
+  List<CityReport> get pendingAcceptanceReports {
+    final list = _reports
+        .where(
+          (report) =>
+              !report.isDeleted &&
+              report.assignment?.status == AssignmentStatus.pendingAcceptance,
+        )
+        .toList();
+    list.sort(
+      (a, b) => b.assignment!.assignedAt.compareTo(a.assignment!.assignedAt),
+    );
+    return List.unmodifiable(list);
+  }
+
+  /// Operator queue: reports with submitted field evidence waiting verification.
+  List<CityReport> get awaitingVerificationReports {
+    final list = _reports
+        .where(
+          (report) =>
+              !report.isDeleted &&
+              report.assignment?.status == AssignmentStatus.awaitingVerification,
+        )
+        .toList();
+    list.sort((a, b) {
+      final aTime = a.assignment!.submittedAt ?? a.assignment!.assignedAt;
+      final bTime = b.assignment!.submittedAt ?? b.assignment!.assignedAt;
+      return bTime.compareTo(aTime);
+    });
+    return List.unmodifiable(list);
+  }
+
+  /// Operator queue: reports currently returned to Petugas for evidence revision.
+  List<CityReport> get needsRevisionReports {
+    final list = _reports
+        .where(
+          (report) =>
+              !report.isDeleted &&
+              report.assignment?.status == AssignmentStatus.needsRevision,
+        )
+        .toList();
+    list.sort(
+      (a, b) => b.assignment!.assignedAt.compareTo(a.assignment!.assignedAt),
+    );
+    return List.unmodifiable(list);
+  }
+
+  /// Operator queue: reports with verified field outcomes.
+  List<CityReport> get verifiedReports {
+    final list = _reports
+        .where(
+          (report) =>
+              !report.isDeleted &&
+              report.assignment?.status == AssignmentStatus.verified,
+        )
+        .toList();
+    list.sort((a, b) {
+      final aTime = a.updatedAt ?? a.assignment!.submittedAt ?? a.createdAt;
+      final bTime = b.updatedAt ?? b.assignment!.submittedAt ?? b.createdAt;
+      return bTime.compareTo(aTime);
+    });
+    return List.unmodifiable(list);
+  }
+
+  /// Count of unassigned reports waiting Operator dispatch.
+  int get pendingAssignmentCount => unassignedReports.length;
+
+  /// Count of reports waiting Operator verification decision.
+  int get awaitingVerificationCount => awaitingVerificationReports.length;
+
   /// Tasks already sent by [officerId] to the Operator (awaiting verification,
   /// revision requested, or verified).
   List<CityReport> historyTasksForOfficer(String officerId) {
@@ -775,12 +887,21 @@ class CitizenStore extends ChangeNotifier {
     }
 
     _pushNotification(
-      title: 'Hasil Verifikasi Diteruskan ke Admin',
+      title: finalStatus == ReportStatus.done
+          ? 'Laporan Selesai'
+          : 'Status Laporan Diperbarui',
+      body: 'Laporan "${report.title}" kini berstatus ${finalStatus.label}.',
+      iconType: 'verification',
+      reportId: report.id,
+      targetRoles: const {UserRole.warga, UserRole.petugas},
+    );
+    _pushNotification(
+      title: 'Laporan Terverifikasi',
       body:
           'Operator memverifikasi "${report.title}" sebagai ${finalStatus.label}.',
       iconType: 'verification',
       reportId: report.id,
-      targetRoles: const {UserRole.warga, UserRole.petugas, UserRole.admin},
+      targetRoles: const {UserRole.admin},
     );
     notifyListeners();
 
@@ -931,7 +1052,7 @@ class CitizenStore extends ChangeNotifier {
     );
     _flags.insert(0, flag);
     _pushNotification(
-      title: 'Laporan Baru Ditandai (Flag)',
+      title: 'Laporan Perlu Ditinjau',
       body:
           '"${report.title}" ditandai sebagai $cleanReason oleh '
           '${flag.reportedByName}.',
@@ -1051,13 +1172,49 @@ class CitizenStore extends ChangeNotifier {
     _pushNotification(
       title: 'Tindakan Moderasi Admin',
       body:
-          'Admin melakukan soft-delete pada laporan "${flag.reportTitle}" '
-          '(<telah dihapus admin>).',
+          'Admin telah menghapus laporan "${flag.reportTitle}" '
+          'dari forum publik.',
       iconType: 'moderation',
       reportId: flag.reportId,
-      targetRoles: const {UserRole.operator, UserRole.warga},
+      targetRoles: const {UserRole.operator},
     );
     notifyListeners();
+    return true;
+  }
+
+  /// Admin-only action: toggles whether a public report is pinned at the top
+  /// of feeds and oversight monitors.
+  bool toggleReportPinByAdmin({
+    required String reportId,
+    required AppUser adminUser,
+  }) {
+    if (adminUser.role != UserRole.admin || adminUser.isSuspended) {
+      return false;
+    }
+    final index = _reports.indexWhere((r) => r.id == reportId);
+    if (index == -1) return false;
+    final report = _reports[index];
+    if (report.isDeleted) return false;
+
+    final nextPinned = !report.isPinned;
+    _reports[index] = report.copyWith(
+      isPinned: nextPinned,
+      updatedAt: DateTime.now(),
+    );
+    notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      unawaited(
+        _repository
+            .updateReportPinByAdmin(
+              reportId: reportId,
+              isPinned: nextPinned,
+            )
+            .catchError((Object e) {
+              debugPrint('toggleReportPinByAdmin sync error: $e');
+            }),
+      );
+    }
     return true;
   }
 
@@ -1140,10 +1297,11 @@ class CitizenStore extends ChangeNotifier {
             id: 'notif-${newReport.id}',
             title: 'Laporan Terkirim',
             body:
-                'Laporan "${newReport.title}" berhasil diunggah ke Firestore.',
+                'Laporan "${newReport.title}" berhasil dikirim dan menunggu peninjauan.',
             timestamp: now,
             iconType: 'status',
             reportId: newReport.id,
+            targetRoles: const {UserRole.warga},
           ),
         );
         _currentDraft = null;
@@ -1163,14 +1321,13 @@ class CitizenStore extends ChangeNotifier {
         return const ReportSubmitResult(
           success: false,
           errorMessage:
-              'Waktu koneksi ke Firestore habis. Periksa koneksi internet lalu coba lagi.',
+              'Waktu koneksi habis. Periksa koneksi internet lalu coba lagi.',
         );
       } catch (e) {
         debugPrint('submitReportAsync error: $e');
         return const ReportSubmitResult(
           success: false,
-          errorMessage:
-              'Gagal mengunggah laporan ke Firestore. Silakan coba lagi.',
+          errorMessage: 'Gagal mengirim laporan. Silakan coba lagi.',
         );
       }
     }
@@ -1188,16 +1345,16 @@ class CitizenStore extends ChangeNotifier {
   static String _mapFirestoreSubmitError(FirebaseException e) {
     return switch (e.code) {
       'permission-denied' =>
-        'Izin ditolak Firestore. Pastikan akun Anda aktif dan semua data laporan sudah valid.',
+        'Izin ditolak. Pastikan akun Anda aktif dan semua data laporan sudah valid.',
       'unauthenticated' =>
-        'Sesi login Anda berakhir. Silakan masuk kembali untuk mengirim laporan.',
+        'Sesi masuk Anda berakhir. Silakan masuk kembali untuk mengirim laporan.',
       'unavailable' =>
-        'Layanan Firestore sedang tidak terjangkau. Periksa koneksi internet Anda.',
+        'Layanan sedang tidak terjangkau. Periksa koneksi internet Anda.',
       'deadline-exceeded' =>
-        'Waktu koneksi ke server habis. Silakan coba kirim ulang.',
+        'Waktu koneksi habis. Silakan coba kirim ulang.',
       'invalid-argument' =>
-        'Data laporan tidak sesuai format (periksa ukuran foto atau teks laporan).',
-      _ => 'Gagal menyimpan ke Firestore (${e.code}). Silakan coba lagi.',
+        'Data laporan tidak sesuai format. Periksa kembali foto atau isi laporan Anda.',
+      _ => 'Gagal menyimpan laporan. Silakan coba lagi.',
     };
   }
 
@@ -1473,9 +1630,7 @@ class CitizenStore extends ChangeNotifier {
       relatedReportIds: searchResult.reports.map((r) => r.id).toList(),
       reportDistancesMeters: searchResult.distancesMeters,
     );
-    _chatHistory
-      ..add(userMsg)
-      ..add(aiMsg);
+    _chatHistory.add(aiMsg);
     notifyListeners();
   }
 
@@ -1911,7 +2066,7 @@ class CitizenStore extends ChangeNotifier {
       return 'Untuk melaporkan kerusakan **Jalan atau Trotoar**:\n\n'
           '1. Ketuk tombol **Lapor** (ikon pengeras suara di tengah navigasi bawah).\n'
           '2. Foto lokasi jalan berlubang atau trotoar rusak dari jarak ideal.\n'
-          '3. Gunakan tombol **"Analisis dengan AI"** untuk mendeteksi ukuran lubang dan tingkat keparahan otomatis.\n'
+          '3. Gunakan tombol **"Bantu Isi Draf"** jika ingin menyusun draf judul dan deskripsi awal secara cepat.\n'
           '4. Tentukan titik lokasi pada mini map.\n'
           '5. Pilih kategori **Jalan** dan tekan **Kirim Laporan**.\n\n'
           'Operator akan memeriksa dan meneruskan penugasan penambalan jalan ke Petugas Dinas Bina Marga.';
@@ -2002,8 +2157,7 @@ class CitizenStore extends ChangeNotifier {
         p.contains('sembunyi')) {
       return 'Mengenai **Privasi & Laporan Anonim**:\n\n'
           '• Saat membuat laporan, Anda dapat mengaktifkan sakelar **"Kirim sebagai Anonim"**.\n'
-          '• Nama Anda akan disembunyikan dan hanya ditampilkan sebagai *"Warga Anonim"* pada forum publik.\n'
-          '• Anda juga dapat mengaktifkan opsi anonim secara default di menu **Profil → Pengaturan**.';
+          '• Nama Anda akan disembunyikan dan hanya ditampilkan sebagai "Warga Anonim" pada forum publik.';
     }
 
     // 9. Status Laporan / Alur Penanganan
@@ -2032,7 +2186,7 @@ class CitizenStore extends ChangeNotifier {
           '• **Warga**: Mengunggah laporan, berdiskusi, memberikan dukungan (upvote), dan memantau status.\n'
           '• **Operator**: Memantau feed/peta, menugaskan Petugas, memverifikasi foto bukti kerja, & menetapkan status publik.\n'
           '• **Petugas**: Menerima tugas, melaksanakan pengerjaan lapangan, & mengunggah foto bukti penanganan.\n'
-          '• **Admin**: Mengelola akun pengguna (ubah role & suspend), moderasi soft-delete, menyematkan (*pin*) laporan darurat, & statistik kota.';
+          '• **Admin**: Mengelola akun pengguna (ubah peran & nonaktifkan akun), moderasi konten, menyematkan laporan darurat, & statistik kota.';
     }
 
     // 11. Dukungan / Upvote / Poin / Lencana
@@ -2045,7 +2199,7 @@ class CitizenStore extends ChangeNotifier {
       return 'Mengenai **Dukungan (Upvote) & Gamifikasi Poin**:\n\n'
           '• Setiap akun warga dapat menekan **Dukung** 1x pada laporan warga lain untuk membantu menaikkan prioritas penanganan.\n'
           '• Laporan dengan dukungan terbanyak dapat diurutkan pada feed forum.\n'
-          '• Anda mendapatkan **Poin Kontribusi** untuk setiap laporan terverifikasi dan dapat membuka lencana kontributor (*Pelapor Aktif*, *Penjaga Jalan*, *Warga Peduli*).';
+          '• Anda mendapatkan **Poin Kontribusi** untuk setiap laporan terverifikasi dan dapat membuka lencana kontributor (Pelapor Aktif, Penjaga Jalan, Warga Peduli).';
     }
 
     // 12. Guncang HP / Sensor
@@ -2053,10 +2207,9 @@ class CitizenStore extends ChangeNotifier {
         p.contains('shake') ||
         p.contains('sensor') ||
         p.contains('akselerometer')) {
-      return 'Fitur **Guncang HP untuk Lapor Cepat**:\n\n'
-          '• Buka menu **Profil → Pengaturan**.\n'
-          '• Aktifkan sakelar *"Guncang HP untuk Lapor Cepat"*.\n'
-          '• Saat perangkat diguncang, sensor accelerometer akan membuka form laporan dengan konfirmasi 3 detik anti-salah pemicu.';
+      return 'Untuk membuat laporan dengan cepat:\n\n'
+          '• Ketuk tombol **Lapor** di bagian tengah bilah navigasi bawah.\n'
+          '• Ambil foto lokasi, pilih titik pada peta, lalu lengkapi detail laporan.';
     }
 
     // 13. Mode Offline & Sinkronisasi
@@ -2065,35 +2218,32 @@ class CitizenStore extends ChangeNotifier {
         p.contains('koneksi') ||
         p.contains('sinkron') ||
         p.contains('draft')) {
-      return 'Fitur **Mode Offline-First**:\n\n'
-          '• Bila internet terputus, foto dan isi laporan akan tersimpan aman pada penyimpanan lokal SQLite.\n'
-          '• Banner kuning *"Mode offline"* akan muncul untuk memberi tahu antrean sinkronisasi.\n'
-          '• Saat koneksi internet kembali aktif, data otomatis terunggah ke Cloudinary & Firestore tanpa duplikasi.';
+      return 'Mengenai **Pengiriman saat Koneksi Terganggu**:\n\n'
+          '• Draf laporan yang sedang diisi otomatis tersimpan di perangkat.\n'
+          '• Jika laporan tertunda karena jaringan, Anda dapat mengirimkannya kembali saat koneksi internet tersedia melalui halaman **Laporanku**.';
     }
 
-    // 14. Ekspor PDF & Berbagi
+    // 14. Berbagi Laporan
     if (p.contains('pdf') ||
         p.contains('ekspor') ||
         p.contains('cetak') ||
         p.contains('whatsapp') ||
         p.contains('bagikan') ||
         p.contains('share')) {
-      return 'Mengenai **Ekspor PDF & Berbagi**:\n\n'
-          '• Buka halaman **Detail Laporan**.\n'
-          '• Ketuk menu titik tiga di pojok kanan atas.\n'
-          '• Pilih **Ekspor PDF** untuk mengunduh arsip dokumen resmi laporan beserta foto bukti dan linimasa status.\n'
-          '• Pilih **Bagikan** untuk mengirimkan ringkasan laporan & tautan ke grup WhatsApp warga.';
+      return 'Mengenai **Berbagi Laporan**:\n\n'
+          '• Buka halaman **Detail Laporan** atau tekan ikon bagikan pada kartu laporan.\n'
+          '• Ringkasan laporan beserta status dan lokasinya akan disalin sehingga mudah dibagikan ke pesan atau grup warga.';
     }
 
-    // 15. Fitur AI / Gemini / Analisis Foto
+    // 15. Fitur Bantuan Cerdas
     if (p.contains('ai') ||
         p.contains('gemini') ||
         p.contains('analisis') ||
         p.contains('foto') ||
         p.contains('otomatis')) {
-      return 'Integrasi **Gemini AI di KotaKu Lapor**:\n\n'
-          '1. **Analisis Foto Multimodal 1-Klik**: Di form laporan, AI mendeteksi objek kerusakan, menyarankan kategori, tingkat keparahan (1–5), dan menyusun draf deskripsi formal.\n'
-          '2. **Asisten Kota**: Tempat Anda bertanya panduan layanan kota, alur laporan, dan lokasi fasilitas publik secara interaktif.';
+      return 'Fitur **Bantuan Cerdas KotaKu Lapor**:\n\n'
+          '1. **Bantu Isi Draf**: Di formulir laporan, tersedia bantuan penyusunan draf judul dan deskripsi awal sesuai kategori masalah.\n'
+          '2. **Asisten Kota**: Membantu mencari laporan di sekitar Anda serta menjawab panduan penggunaan aplikasi.';
     }
 
     // 16. Ucapan Terima Kasih
@@ -2153,7 +2303,7 @@ class CitizenStore extends ChangeNotifier {
     final keywordContext = words.isNotEmpty ? words.take(3).join(', ') : prompt;
 
     return isQuestion
-        ? 'Maaf, saya belum menemukan data spesifik mengenai "$keywordContext". Anda dapat menanyakan laporan berdasarkan topik atau daerah/kota (misalnya: *"Apakah ada jalan rusak di Bandung?"*).'
+        ? 'Maaf, saya belum menemukan data spesifik mengenai "$keywordContext". Anda dapat menanyakan laporan berdasarkan topik atau daerah/kota (misalnya: "Apakah ada jalan rusak di Bandung?").'
         : 'Terima kasih atas informasinya mengenai "$keywordContext". Anda dapat menyebutkan jenis masalah dan daerah/kota agar saya bisa mencarikan laporan terkait di sekitar lokasi tersebut.';
   }
 
@@ -2225,7 +2375,7 @@ class CitizenStore extends ChangeNotifier {
       ),
       AppNotification(
         id: 'notif-op-3',
-        title: 'Antrean Moderasi: Flag Baru',
+        title: 'Antrean Moderasi: Laporan Baru Ditandai',
         body:
             'Warga menandai laporan "Aspal mengelupas di tanjakan Cihampelas" sebagai Duplikat untuk ditinjau.',
         timestamp: DateTime.now().subtract(const Duration(hours: 1)),

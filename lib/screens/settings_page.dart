@@ -27,10 +27,6 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  bool _shakeToReport = false;
-  bool _anonymousByDefault = false;
-  String _selectedLanguage = 'Indonesia';
-
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
@@ -90,97 +86,32 @@ class _SettingsPageState extends State<SettingsPage> {
                 ListTile(
                   leading: const Icon(Icons.language_rounded),
                   title: const Text('Bahasa Antarmuka'),
-                  trailing: DropdownButton<String>(
-                    value: _selectedLanguage,
-                    underline: const SizedBox.shrink(),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'Indonesia',
-                        child: Text('Indonesia'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'English',
-                        child: Text('English'),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() => _selectedLanguage = value);
-                        if (value == 'English') {
-                          _showMessage('Language support is coming soon.');
-                        }
-                      }
-                    },
+                  trailing: Text(
+                    'Indonesia',
+                    style: TextStyle(
+                      color: c.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: KotaKuLayout.sectionGap),
-          const _SubSectionTitle('Sensor & Data'),
+          const _SubSectionTitle('Data & Penyimpanan'),
           Card(
             child: Column(
               children: [
-                SwitchListTile(
-                  value: _shakeToReport,
-                  onChanged: _toggleShakeToReport,
-                  secondary: const Icon(Icons.vibration_rounded),
-                  title: const Text('Guncang HP untuk Lapor Cepat'),
-                  subtitle: const Text(
-                    'Pemicu sensor accelerometer untuk membuka form laporan',
-                  ),
-                ),
-                const Divider(height: 1, indent: 56),
-                SwitchListTile(
-                  value: _anonymousByDefault,
-                  onChanged: (val) => setState(() => _anonymousByDefault = val),
-                  secondary: const Icon(Icons.visibility_off_outlined),
-                  title: const Text('Kirim Anonim secara Default'),
-                  subtitle: const Text(
-                    'Aktifkan opsi anonim otomatis pada laporan baru',
-                  ),
-                ),
-                const Divider(height: 1, indent: 56),
-                ListTile(
-                  leading: Icon(
-                    Icons.wifi_off_rounded,
-                    color: widget.store.isOffline ? c.primary : c.textMuted,
-                  ),
-                  title: const Text('Simulasi Mode Offline'),
-                  subtitle: Text(
-                    widget.store.isOffline ? 'Aktif (Offline)' : 'Nonaktif (Online)',
-                  ),
-                  trailing: Switch(
-                    value: widget.store.isOffline,
-                    onChanged: (_) => widget.store.toggleOfflineMode(),
-                  ),
-                ),
-                const Divider(height: 1, indent: 56),
-                ListTile(
-                  leading: Icon(Icons.cloud_upload_outlined, color: c.primary),
-                  title: const Text('Unggah Seed Data ke Firestore'),
-                  subtitle: const Text('Sinkronkan 17 akun demo & 9 laporan warga'),
-                  onTap: () async {
-                    try {
-                      final result = await widget.store.seedDemoDataToFirestore();
-                      if (!context.mounted) return;
-                      _showMessage(
-                        'Berhasil mengunggah ${result.users} user dan ${result.reports} laporan ke Firestore.',
-                      );
-                    } catch (e) {
-                      if (!context.mounted) return;
-                      _showMessage('Gagal mengunggah seed data: $e');
-                    }
-                  },
-                ),
-                const Divider(height: 1, indent: 56),
                 ListTile(
                   leading: Icon(Icons.cleaning_services_outlined, color: c.danger),
                   title: Text(
                     'Hapus Cache & Riwayat Chat',
                     style: TextStyle(color: c.danger, fontWeight: FontWeight.w500),
                   ),
-                  subtitle: const Text('Bersihkan data lokal dan percakapan AI'),
+                  subtitle: const Text(
+                    'Bersihkan draf laporan dan riwayat percakapan Asisten Kota',
+                  ),
                   onTap: _confirmClearCache,
                 ),
               ],
@@ -194,13 +125,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 const ListTile(
                   leading: Icon(Icons.info_outline_rounded),
                   title: Text('KotaKu Lapor'),
-                  subtitle: Text('Versi 1.0.0 (SDG 11 - Civic Utility)'),
+                  subtitle: Text('Versi 1.0.0'),
                 ),
                 const Divider(height: 1, indent: 56),
                 const ListTile(
                   leading: Icon(Icons.map_outlined),
-                  title: Text('Data Peta & Geocoding'),
-                  subtitle: Text('© OpenStreetMap contributors & Nominatim'),
+                  title: Text('Sumber Data Peta'),
+                  subtitle: Text('© OpenStreetMap contributors'),
                 ),
               ],
             ),
@@ -208,28 +139,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
-  }
-
-  void _toggleShakeToReport(bool value) {
-    if (value) {
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Fitur Guncang HP'),
-          content: const Text(
-            'Saat diaktifkan, mengguncang perangkat akan memicu pendaftaran '
-            'laporan cepat dengan konfirmasi 3 detik anti-salah pemicu.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Mengerti'),
-            ),
-          ],
-        ),
-      );
-    }
-    setState(() => _shakeToReport = value);
   }
 
   Future<void> _confirmClearCache() async {

@@ -308,7 +308,7 @@ class OfficerSubmissionLogCard extends StatelessWidget {
                   cacheWidth: 1080,
                   errorBuilder: (_, _, _) => Center(
                     child: Text(
-                      path.split(RegExp(r'[/\\]')).last,
+                      'Foto tidak dapat dimuat',
                       style: TextStyle(color: c.textSecondary, fontSize: 13),
                     ),
                   ),

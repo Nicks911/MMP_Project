@@ -38,9 +38,19 @@ class _OperatorAssignmentPageState extends State<OperatorAssignmentPage> {
   AssignmentPriority _priority = AssignmentPriority.medium;
   bool _seeded = false;
 
-  List<AppUser> get _activeOfficers => widget.availableOfficers
-      .where((u) => u.role == UserRole.petugas && !u.isSuspended)
-      .toList(growable: false);
+  List<AppUser> get _activeOfficers {
+    final officers = widget.availableOfficers
+        .where((u) => u.role == UserRole.petugas && !u.isSuspended)
+        .toList();
+    officers.sort((a, b) {
+      final aTasks = widget.store.activeTaskCountForOfficer(a.id);
+      final bTasks = widget.store.activeTaskCountForOfficer(b.id);
+      final taskCmp = aTasks.compareTo(bTasks);
+      if (taskCmp != 0) return taskCmp;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return List.unmodifiable(officers);
+  }
 
   @override
   void dispose() {
@@ -270,6 +280,10 @@ class _OperatorAssignmentPageState extends State<OperatorAssignmentPage> {
                               ...officers.map((officer) {
                                 final isSelected =
                                     _selectedOfficerId == officer.id;
+                                final activeTasks = widget.store
+                                    .activeTaskCountForOfficer(officer.id);
+                                final revisionTasks = widget.store
+                                    .needsRevisionCountForOfficer(officer.id);
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 8),
                                   child: InkWell(
@@ -318,13 +332,84 @@ class _OperatorAssignmentPageState extends State<OperatorAssignmentPage> {
                                                     fontWeight: FontWeight.w600,
                                                   ),
                                                 ),
-                                                const SizedBox(height: 2),
-                                                Text(
-                                                  '${officer.email} · Aktif',
-                                                  style: TextStyle(
-                                                    color: c.textMuted,
-                                                    fontSize: 12,
-                                                  ),
+                                                const SizedBox(height: 3),
+                                                Wrap(
+                                                  spacing: 6,
+                                                  runSpacing: 4,
+                                                  crossAxisAlignment:
+                                                      WrapCrossAlignment.center,
+                                                  children: [
+                                                    Text(
+                                                      '${officer.email} · Aktif',
+                                                      style: TextStyle(
+                                                        color: c.textMuted,
+                                                        fontSize: 12,
+                                                      ),
+                                                    ),
+                                                    Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 6,
+                                                            vertical: 2,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color: activeTasks == 0
+                                                            ? c.primarySoft
+                                                            : c.surface,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              6,
+                                                            ),
+                                                        border: Border.all(
+                                                          color: activeTasks == 0
+                                                              ? c.primary.withValues(
+                                                                  alpha: 0.35,
+                                                                )
+                                                              : c.border,
+                                                        ),
+                                                      ),
+                                                      child: Text(
+                                                        activeTasks == 0
+                                                            ? 'Siap Tugas'
+                                                            : '$activeTasks tugas aktif',
+                                                        style: TextStyle(
+                                                          color:
+                                                              activeTasks == 0
+                                                              ? c.primary
+                                                              : c.textSecondary,
+                                                          fontSize: 11,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    if (revisionTasks > 0)
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 6,
+                                                              vertical: 2,
+                                                            ),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                              color:
+                                                                  c.dangerSoft,
+                                                              borderRadius:
+                                                                  BorderRadius.circular(
+                                                                    6,
+                                                                  ),
+                                                            ),
+                                                        child: Text(
+                                                          '$revisionTasks revisi',
+                                                          style: TextStyle(
+                                                            color: c.danger,
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                  ],
                                                 ),
                                               ],
                                             ),

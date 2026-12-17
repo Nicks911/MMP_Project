@@ -328,7 +328,10 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
       });
       _mapController.move(location, 15.5);
     } catch (error) {
-      _showMessage('Lokasi tidak dapat diambil: $error');
+      debugPrint('OperatorMapTab._goToMyLocation error: $error');
+      _showMessage(
+        'Lokasi tidak dapat diambil saat ini. Pastikan GPS aktif dan coba lagi.',
+      );
     } finally {
       if (mounted) setState(() => _locating = false);
     }
@@ -570,7 +573,7 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
                             onChanged: _onSearchChanged,
                             textInputAction: TextInputAction.search,
                             decoration: InputDecoration(
-                              hintText: 'Cari alamat atau jalan (Nominatim)...',
+                              hintText: 'Cari alamat atau nama jalan...',
                               prefixIcon: const Icon(
                                 Icons.search_rounded,
                                 size: 20,

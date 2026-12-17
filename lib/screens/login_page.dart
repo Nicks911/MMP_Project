@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/design_tokens.dart';
@@ -15,7 +14,10 @@ class LoginPage extends StatefulWidget {
   const LoginPage({
     super.key,
     required this.authStore,
-    this.showDemoCredentials = kDebugMode,
+    this.showDemoCredentials = const bool.fromEnvironment(
+      'SHOW_DEMO_CREDENTIALS',
+      defaultValue: false,
+    ),
     this.onContinueAsGuest,
   });
 
@@ -179,10 +181,12 @@ class _LoginPageState extends State<LoginPage> {
         _startLockoutTicker();
       }
     } catch (error) {
+      debugPrint('LoginPage._submit error: $error');
       if (!mounted) return;
       setState(() {
         _submitting = false;
-        _errorMessage = 'Gagal memproses login: $error';
+        _errorMessage =
+            'Gagal memproses permintaan masuk. Silakan coba lagi.';
         _errorStatus = AuthStatus.validationError;
       });
     } finally {
@@ -225,10 +229,11 @@ class _LoginPageState extends State<LoginPage> {
         _startLockoutTicker();
       }
     } catch (error) {
+      debugPrint('LoginPage._submitGoogle error: $error');
       if (!mounted) return;
       setState(() {
         _googleSubmitting = false;
-        _errorMessage = 'Gagal masuk dengan Google: $error';
+        _errorMessage = 'Gagal masuk dengan Google. Silakan coba lagi.';
         _errorStatus = AuthStatus.validationError;
       });
     } finally {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/design_tokens.dart';
 import '../models/app_user.dart';
@@ -99,14 +100,6 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                         title: Text('Laporkan konten'),
                       ),
                     ),
-                  const PopupMenuItem(
-                    value: 'pdf',
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.picture_as_pdf_outlined),
-                      title: Text('Ekspor PDF'),
-                    ),
-                  ),
                   if (!_isGuest &&
                       report.isMine &&
                       report.status == ReportStatus.reported &&
@@ -125,23 +118,12 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                         ),
                       ),
                     ),
-                  if (!_isGuest &&
-                      (report.status == ReportStatus.done ||
-                          report.status == ReportStatus.cannotResolve))
-                    const PopupMenuItem(
-                      value: 'appeal',
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.replay_rounded),
-                        title: Text('Sanggah hasil'),
-                      ),
-                    ),
                   const PopupMenuItem(
                     value: 'share',
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.share_outlined),
-                      title: Text('Bagikan ke WhatsApp'),
+                      title: Text('Bagikan laporan'),
                     ),
                   ),
                 ],
@@ -186,6 +168,16 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                           report: report,
                           operatorUser: widget.currentUser!,
                           availableOfficers: widget.availableOfficers,
+                          store: widget.store,
+                        ),
+                      ],
+                      if (widget.currentUser?.role == UserRole.admin &&
+                          !(widget.currentUser?.isSuspended ?? true) &&
+                          !report.isDeleted) ...[
+                        const SizedBox(height: 12),
+                        _AdminPinPanel(
+                          report: report,
+                          adminUser: widget.currentUser!,
                           store: widget.store,
                         ),
                       ],
@@ -247,8 +239,6 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      _AiSummaryBox(report: report),
-                      const SizedBox(height: 14),
                       Text(
                         report.description,
                         style: TextStyle(
@@ -299,7 +289,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                             OutlinedButton.icon(
                               onPressed: () => _showFlagDialog(report),
                               icon: const Icon(Icons.flag_outlined, size: 18),
-                              label: const Text('Flag'),
+                              label: const Text('Laporkan'),
                             ),
                           ],
                         ],
@@ -496,8 +486,6 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
     switch (action) {
       case 'flag':
         await _showFlagDialog(report);
-      case 'pdf':
-        _showMessage('Ekspor PDF berhasil disimulasikan (pdf_export.pdf).');
       case 'delete':
         final confirmed = await showDialog<bool>(
           context: context,
@@ -522,10 +510,15 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
           widget.store.removeReport(report.id);
           Navigator.of(context).pop();
         }
-      case 'appeal':
-        await _showAppealDialog();
       case 'share':
-        _showMessage('Membuka dialog berbagi ke WhatsApp...');
+        final summary =
+            '[KotaKu Lapor ${report.shortCode}] ${report.title}\n'
+            'Status: ${report.status.label} · Kategori: ${report.category}\n'
+            'Lokasi: ${report.address}';
+        await Clipboard.setData(ClipboardData(text: summary));
+        if (mounted) {
+          _showMessage('Ringkasan laporan "${report.title}" disalin.');
+        }
     }
   }
 
@@ -539,7 +532,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
           title: const Text('Laporkan Konten'),
           content: DropdownButtonFormField<String>(
             initialValue: reason,
-            decoration: const InputDecoration(labelText: 'Alasan Flag'),
+            decoration: const InputDecoration(labelText: 'Alasan Pelaporan'),
             items: ['Spam', 'Hoaks', 'Tidak pantas', 'Duplikat']
                 .map(
                   (option) =>
@@ -572,89 +565,14 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
         reporterName: widget.currentUser?.name,
       );
       _showMessage(
-        'Flag "${report.title}" ($selected) masuk ke Antrean Moderasi Operator & Admin.',
+        'Laporan konten "${report.title}" telah dikirim untuk ditinjau.',
       );
-    }
-  }
-
-  Future<void> _showAppealDialog() async {
-    final controller = TextEditingController();
-    final sent = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Sanggah Hasil'),
-        content: TextField(
-          controller: controller,
-          minLines: 2,
-          maxLines: 4,
-          maxLength: 300,
-          decoration: const InputDecoration(
-            hintText: 'Jelaskan alasan sanggahan Anda...',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(context, controller.text.trim().isNotEmpty),
-            child: const Text('Kirim Sanggahan'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (sent == true && mounted) {
-      _showMessage('Sanggahan berhasil dikirim ke Operator.');
     }
   }
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
-    );
-  }
-}
-
-class _AiSummaryBox extends StatelessWidget {
-  const _AiSummaryBox({required this.report});
-
-  final CityReport report;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = KotaKuColors.of(context);
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: c.primarySoft,
-        borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
-        border: Border(
-          left: BorderSide(color: c.primary, width: 3.5),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.auto_awesome_rounded, color: c.primary, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Ringkasan AI: ${report.category} berkeparahan ${report.severity}/5. Kondisi perlu penanganan unit teknis.',
-              style: TextStyle(
-                color: c.textPrimary,
-                fontSize: 13,
-                height: 1.4,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -765,7 +683,7 @@ class _LocationCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)} · Timur Laut 45°',
+                        '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}',
                         style: TextStyle(
                           color: c.textMuted,
                           fontSize: 12,
@@ -781,15 +699,19 @@ class _LocationCard extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
-                onPressed: () {
+                onPressed: () async {
+                  final url =
+                      'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude';
+                  await Clipboard.setData(ClipboardData(text: url));
+                  if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Petunjuk arah ke ($latitude, $longitude)'),
+                    const SnackBar(
+                      content: Text('Tautan lokasi disalin ke papan klip.'),
                     ),
                   );
                 },
                 icon: const Icon(Icons.directions_outlined, size: 18),
-                label: const Text('Petunjuk Arah'),
+                label: const Text('Salin Tautan Peta'),
               ),
             ),
           ],
@@ -1187,6 +1109,96 @@ class _OperatorActionPanel extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AdminPinPanel extends StatelessWidget {
+  const _AdminPinPanel({
+    required this.report,
+    required this.adminUser,
+    required this.store,
+  });
+
+  final CityReport report;
+  final AppUser adminUser;
+  final CitizenStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    final isPinned = report.isPinned;
+    return Card(
+      key: const ValueKey('admin-detail-panel'),
+      clipBehavior: Clip.antiAlias,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: isPinned ? c.primary : UserRole.admin.color,
+              width: 3,
+            ),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                    size: 18,
+                    color: isPinned ? c.primary : c.textSecondary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isPinned
+                          ? 'Laporan ini disematkan sebagai prioritas di umpan.'
+                          : 'Sematkan laporan darurat agar tampil prioritas di umpan.',
+                      style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              FilledButton.tonalIcon(
+                key: const ValueKey('admin-detail-pin-button'),
+                onPressed: () {
+                  final ok = store.toggleReportPinByAdmin(
+                    reportId: report.id,
+                    adminUser: adminUser,
+                  );
+                  if (!ok) return;
+                  ScaffoldMessenger.of(context)
+                    ..clearSnackBars()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          isPinned
+                              ? 'Sematan laporan dilepas.'
+                              : 'Laporan disematkan sebagai prioritas.',
+                        ),
+                      ),
+                    );
+                },
+                icon: Icon(
+                  isPinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+                  size: 16,
+                ),
+                label: Text(isPinned ? 'Lepas Sematan' : 'Sematkan Laporan'),
+              ),
+            ],
+          ),
         ),
       ),
     );

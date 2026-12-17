@@ -89,6 +89,7 @@ class AuthStore extends ChangeNotifier {
   static const int maxFailedAttempts = 5;
   static const Duration lockoutDuration = Duration(seconds: 30);
   static const Duration firebaseTimeout = Duration(seconds: 10);
+  static const Duration googleProfileTimeout = Duration(seconds: 30);
 
   final DateTime Function() _clock;
   final int _hashIterations;
@@ -311,7 +312,7 @@ class AuthStore extends ChangeNotifier {
         return AuthResult.failure(
           AuthStatus.accountSuspended,
           profile.suspendedReason ??
-              'Akun Anda sedang dinonaktifkan (suspended) oleh Admin.',
+              'Akun Anda sedang dinonaktifkan oleh Admin.',
         );
       }
 
@@ -412,7 +413,7 @@ class AuthStore extends ChangeNotifier {
           return AuthResult.failure(
             AuthStatus.accountSuspended,
             user.suspendedReason ??
-                'Akun Anda sedang dinonaktifkan (suspended) oleh Admin.',
+                'Akun Anda sedang dinonaktifkan oleh Admin.',
           );
         }
         _failedAttempts = 0;
@@ -427,7 +428,7 @@ class AuthStore extends ChangeNotifier {
     if (!_useFirebase || _firebaseAuth == null || _repository == null) {
       return AuthResult.failure(
         AuthStatus.validationError,
-        'Masuk dengan Google memerlukan konfigurasi Firebase yang aktif.',
+        'Layanan masuk dengan Google sedang tidak tersedia saat ini.',
       );
     }
 
@@ -439,13 +440,13 @@ class AuthStore extends ChangeNotifier {
       if (fbUser == null) {
         return AuthResult.failure(
           AuthStatus.validationError,
-          'Akun Google tidak dapat dimuat dari Firebase Authentication.',
+          'Data akun Google tidak dapat dimuat. Silakan coba lagi.',
         );
       }
 
       var profile = await _repository
           .fetchUserProfile(fbUser.uid)
-          .timeout(firebaseTimeout);
+          .timeout(googleProfileTimeout);
 
       if (profile == null) {
         final normalizedEmail = AuthValidator.normalizeEmail(
@@ -462,7 +463,9 @@ class AuthStore extends ChangeNotifier {
           role: UserRole.warga,
           photoUrl: fbUser.photoURL,
         );
-        await _repository.createUserProfile(profile).timeout(firebaseTimeout);
+        await _repository
+            .createUserProfile(profile)
+            .timeout(googleProfileTimeout);
       } else if ((profile.photoUrl == null || profile.photoUrl!.isEmpty) &&
           (fbUser.photoURL?.isNotEmpty ?? false)) {
         profile = profile.copyWith(photoUrl: fbUser.photoURL);
@@ -477,7 +480,7 @@ class AuthStore extends ChangeNotifier {
         return AuthResult.failure(
           AuthStatus.accountSuspended,
           profile.suspendedReason ??
-              'Akun Anda sedang dinonaktifkan (suspended) oleh Admin.',
+              'Akun Anda sedang dinonaktifkan oleh Admin.',
         );
       }
 
@@ -515,8 +518,8 @@ class AuthStore extends ChangeNotifier {
           e.code == 'configuration-not-found') {
         return AuthResult.failure(
           AuthStatus.validationError,
-          'Provider Google Sign-In belum diaktifkan di Firebase Console '
-          '(Authentication → Sign-in method → Google).',
+          'Layanan masuk dengan Google sedang tidak tersedia saat ini. '
+          'Silakan masuk menggunakan email dan kata sandi.',
         );
       }
       if (e.code == 'user-disabled') {
@@ -531,11 +534,16 @@ class AuthStore extends ChangeNotifier {
           'Koneksi internet bermasalah. Gagal menghubungi server autentikasi.',
         );
       }
+      debugPrint(
+        'AuthStore.signInWithGoogleAsync FirebaseAuthException: '
+        '${e.code} ${e.message}',
+      );
       return AuthResult.failure(
         AuthStatus.validationError,
-        e.message ?? 'Gagal masuk dengan Google (${e.code}).',
+        'Gagal masuk dengan Google. Silakan coba lagi.',
       );
-    } on TimeoutException {
+    } on TimeoutException catch (e) {
+      debugPrint('AuthStore.signInWithGoogleAsync timeout: $e');
       return AuthResult.failure(
         AuthStatus.validationError,
         'Waktu koneksi ke server habis. Periksa internet Anda dan coba lagi.',
@@ -544,7 +552,7 @@ class AuthStore extends ChangeNotifier {
       debugPrint('AuthStore.signInWithGoogleAsync error: $error');
       return AuthResult.failure(
         AuthStatus.validationError,
-        'Gagal masuk dengan Google: $error',
+        'Gagal masuk dengan Google. Silakan coba lagi.',
       );
     }
   }
@@ -687,7 +695,7 @@ class AuthStore extends ChangeNotifier {
       if (fbUser == null) {
         return AuthResult.failure(
           AuthStatus.validationError,
-          'Gagal membuat akun Firebase.',
+          'Gagal membuat akun. Silakan coba lagi.',
         );
       }
       await fbUser.updateDisplayName(sanitizedName).timeout(firebaseTimeout);
@@ -737,9 +745,13 @@ class AuthStore extends ChangeNotifier {
           'Koneksi internet bermasalah. Gagal terhubung ke server autentikasi.',
         );
       }
+      debugPrint(
+        'AuthStore.registerCitizenAsync FirebaseAuthException: '
+        '${e.code} ${e.message}',
+      );
       return AuthResult.failure(
         AuthStatus.validationError,
-        e.message ?? 'Pendaftaran gagal.',
+        'Pendaftaran gagal. Silakan periksa data Anda dan coba lagi.',
       );
     } on TimeoutException {
       return AuthResult.failure(
@@ -747,9 +759,10 @@ class AuthStore extends ChangeNotifier {
         'Waktu koneksi ke server habis. Periksa internet Anda dan coba lagi.',
       );
     } catch (error) {
+      debugPrint('AuthStore.registerCitizenAsync error: $error');
       return AuthResult.failure(
         AuthStatus.validationError,
-        'Gagal terhubung ke server autentikasi: $error',
+        'Gagal terhubung ke server. Periksa koneksi internet Anda dan coba lagi.',
       );
     }
   }
@@ -1028,18 +1041,18 @@ class AuthStore extends ChangeNotifier {
         debugPrint('updateUserProfileAsync FirebaseException: ${e.code} ${e.message}');
         return AuthResult.failure(
           AuthStatus.validationError,
-          'Gagal mengunggah profil ke Firestore (${e.code}).',
+          'Gagal menyimpan perubahan profil. Silakan coba lagi.',
         );
       } on TimeoutException {
         return AuthResult.failure(
           AuthStatus.validationError,
-          'Koneksi ke Firestore habis saat memperbarui profil.',
+          'Waktu koneksi habis saat memperbarui profil. Periksa internet Anda dan coba lagi.',
         );
       } catch (e) {
         debugPrint('updateUserProfileAsync error: $e');
         return AuthResult.failure(
           AuthStatus.validationError,
-          'Gagal memperbarui profil di server.',
+          'Gagal memperbarui profil. Silakan coba lagi.',
         );
       }
     }
@@ -1062,6 +1075,139 @@ class AuthStore extends ChangeNotifier {
     return AuthResult.success(
       updatedUser,
       message: 'Profil berhasil diperbarui.',
+    );
+  }
+
+  /// Admin-only action: updates a user's [role], suspension flag [isSuspended],
+  /// and optional [suspendedReason]. Prevents admins from demoting or
+  /// suspending their own account.
+  Future<AuthResult> updateUserByAdminAsync({
+    required String userId,
+    required UserRole role,
+    required bool isSuspended,
+    String? suspendedReason,
+  }) async {
+    final admin = _currentUser;
+    if (admin == null || admin.role != UserRole.admin || admin.isSuspended) {
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Hanya Admin aktif yang dapat memperbarui status akun.',
+      );
+    }
+
+    if (userId == admin.id && (role != UserRole.admin || isSuspended)) {
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Anda tidak dapat menurunkan peran atau menonaktifkan akun Anda sendiri.',
+      );
+    }
+
+    final cleanReason = suspendedReason?.trim() ?? '';
+    if (isSuspended && cleanReason.length > 300) {
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Alasan penonaktifan maksimal 300 karakter.',
+      );
+    }
+
+    await _ensureLocalAccountsReady();
+
+    AppUser? targetUser;
+    if (_isFirebaseSession && _firestoreUsers.isNotEmpty) {
+      for (final u in _firestoreUsers) {
+        if (u.id == userId) {
+          targetUser = u;
+          break;
+        }
+      }
+    }
+    if (targetUser == null) {
+      for (final record in _accounts.values) {
+        if (record.user.id == userId) {
+          targetUser = record.user;
+          break;
+        }
+      }
+    }
+    if (targetUser == null) {
+      return AuthResult.failure(
+        AuthStatus.validationError,
+        'Akun pengguna tidak ditemukan.',
+      );
+    }
+
+    final effectiveReason =
+        isSuspended && cleanReason.isNotEmpty ? cleanReason : null;
+    final updatedUser = AppUser(
+      id: targetUser.id,
+      name: targetUser.name,
+      email: targetUser.email,
+      role: role,
+      photoUrl: targetUser.photoUrl,
+      isSuspended: isSuspended,
+      suspendedReason: effectiveReason,
+      points: targetUser.points,
+      badgesCount: targetUser.badgesCount,
+    );
+
+    if (_isFirebaseSession && _repository != null) {
+      try {
+        await _repository
+            .updateUserByAdmin(
+              userId: userId,
+              role: role,
+              isSuspended: isSuspended,
+              suspendedReason: effectiveReason,
+            )
+            .timeout(firebaseTimeout);
+      } on FirebaseException catch (e) {
+        debugPrint(
+          'updateUserByAdminAsync FirebaseException: ${e.code} ${e.message}',
+        );
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Gagal memperbarui data akun. Silakan coba lagi.',
+        );
+      } on TimeoutException {
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Waktu koneksi habis saat memperbarui akun. Periksa internet Anda dan coba lagi.',
+        );
+      } catch (e) {
+        debugPrint('updateUserByAdminAsync error: $e');
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Gagal memperbarui akun. Silakan coba lagi.',
+        );
+      }
+    }
+
+    final recordKey = _accounts.keys.firstWhere(
+      (k) => _accounts[k]?.user.id == userId,
+      orElse: () => '',
+    );
+    if (recordKey.isNotEmpty) {
+      final oldRecord = _accounts[recordKey]!;
+      _accounts[recordKey] = AuthAccountRecord(
+        user: updatedUser,
+        passwordHash: oldRecord.passwordHash,
+        salt: oldRecord.salt,
+      );
+    }
+    if (_firestoreUsers.isNotEmpty) {
+      _firestoreUsers = [
+        for (final u in _firestoreUsers)
+          if (u.id == userId) updatedUser else u,
+      ];
+    }
+    if (_currentUser?.id == userId) {
+      _currentUser = updatedUser;
+    }
+    notifyListeners();
+
+    return AuthResult.success(
+      updatedUser,
+      message: 'Status akun berhasil diperbarui.',
     );
   }
 

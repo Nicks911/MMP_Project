@@ -46,6 +46,29 @@ class FirestoreRepository {
     await _users.doc(user.id).update(data);
   }
 
+  /// Admin: updates a user's `role`, `isSuspended`, `suspendedReason`, and
+  /// `updatedAt`. Matches `isAdmin() && isValidUser(...) && areImmutableFieldsUnchanged(['id', 'createdAt'])`
+  /// in `firestore.rules`.
+  Future<void> updateUserByAdmin({
+    required String userId,
+    required UserRole role,
+    required bool isSuspended,
+    String? suspendedReason,
+  }) async {
+    final cleanReason = suspendedReason?.trim();
+    final data = <String, dynamic>{
+      'role': role.name,
+      'isSuspended': isSuspended,
+      'updatedAt': Timestamp.now(),
+    };
+    if (isSuspended && cleanReason != null && cleanReason.isNotEmpty) {
+      data['suspendedReason'] = _clampText(cleanReason, 300);
+    } else {
+      data['suspendedReason'] = FieldValue.delete();
+    }
+    await _users.doc(userId).update(data);
+  }
+
   Future<({int users, int reports})> seedDemoDataToFirestore({
     required List<AppUser> users,
     required List<CityReport> reports,
@@ -371,6 +394,18 @@ class FirestoreRepository {
     await _reports.doc(reportId).update({
       'status': status.name,
       'assignment': assignment.toFirestore(),
+      'updatedAt': Timestamp.now(),
+    });
+  }
+
+  /// Admin: updates `isPinned` and `updatedAt` on a report.
+  /// Matches `isValidAdminReportUpdate()` in `firestore.rules`.
+  Future<void> updateReportPinByAdmin({
+    required String reportId,
+    required bool isPinned,
+  }) async {
+    await _reports.doc(reportId).update({
+      'isPinned': isPinned,
       'updatedAt': Timestamp.now(),
     });
   }

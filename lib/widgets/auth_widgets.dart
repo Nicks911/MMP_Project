@@ -133,42 +133,6 @@ class AuthStatusBanner extends StatelessWidget {
   }
 }
 
-/// Explains that self-registered accounts always start with the Warga role.
-class RoleInfoNotice extends StatelessWidget {
-  const RoleInfoNotice({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = KotaKuColors.of(context);
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: c.primarySoft,
-        borderRadius: BorderRadius.circular(KotaKuLayout.radiusButton),
-        border: Border.all(color: c.primary.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.shield_outlined, color: c.primary, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Akun baru terdaftar sebagai Warga. Peran Operator, Petugas, '
-              'atau Admin hanya dapat ditetapkan oleh Admin.',
-              style: TextStyle(
-                color: c.textPrimary,
-                fontSize: 12,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class PasswordStrengthMeter extends StatelessWidget {
   const PasswordStrengthMeter({super.key, required this.password});
 
@@ -241,7 +205,7 @@ class AuthSecurityFooter extends StatelessWidget {
         const SizedBox(width: 6),
         Flexible(
           child: Text(
-            'Hash PBKDF2, batas percobaan & kontrol 4 peran aktif.',
+            'Keamanan akun dilindungi enkripsi dan batas percobaan masuk.',
             textAlign: TextAlign.center,
             style: TextStyle(color: c.textMuted, fontSize: 12),
           ),

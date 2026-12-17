@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../app/design_tokens.dart';
@@ -131,13 +132,14 @@ class _OfficerTaskDetailPageState extends State<OfficerTaskDetailPage> {
                         _RevisionBanner(note: assignment.revisionNote),
                         const SizedBox(height: 12),
                       ],
+                      _OfficerProgressStepper(status: assignment.status),
+                      const SizedBox(height: 12),
                       Wrap(
                         spacing: 6,
                         runSpacing: 6,
                         children: [
                           AssignmentStatusBadge(status: assignment.status),
                           AssignmentPriorityBadge(priority: assignment.priority),
-                          StatusBadge(status: report.status),
                           CategoryBadge(category: report.category),
                         ],
                       ),
@@ -167,30 +169,7 @@ class _OfficerTaskDetailPageState extends State<OfficerTaskDetailPage> {
                       const SizedBox(height: 12),
                       _PublicStatusNotice(publicStatus: report.status),
                       const SizedBox(height: KotaKuLayout.sectionGap),
-                      if (assignment.status ==
-                          AssignmentStatus.pendingAcceptance)
-                        _StageActionCard(
-                          stepTitle: 'Tahap 1 · Konfirmasi Penugasan',
-                          description:
-                              'Terima penugasan khusus dari Operator untuk '
-                              'menangani laporan ini di lapangan.',
-                          buttonKey: const ValueKey('officer-accept-task-button'),
-                          buttonIcon: Icons.check_circle_outline_rounded,
-                          buttonLabel: 'Terima Tugas',
-                          onPressed: () => _acceptTask(report.id),
-                        )
-                      else if (assignment.status == AssignmentStatus.accepted)
-                        _StageActionCard(
-                          stepTitle: 'Tahap 2 · Persiapan Lapangan',
-                          description:
-                              'Tugas telah diterima. Tekan mulai saat Anda '
-                              'sudah berada di lokasi atau memulai penanganan.',
-                          buttonKey: const ValueKey('officer-start-work-button'),
-                          buttonIcon: Icons.construction_rounded,
-                          buttonLabel: 'Mulai Pengerjaan',
-                          onPressed: () => _startWork(report.id),
-                        )
-                      else if (canEditEvidence)
+                      if (canEditEvidence)
                         _buildEvidenceForm(context, report)
                       else if (isSubmitted) ...[
                         OfficerSubmissionLogCard(
@@ -221,8 +200,56 @@ class _OfficerTaskDetailPageState extends State<OfficerTaskDetailPage> {
               ],
             ),
           ),
+          bottomNavigationBar: _buildStickyStageBar(context, report, assignment),
         );
       },
+    );
+  }
+
+  Widget? _buildStickyStageBar(
+    BuildContext context,
+    CityReport report,
+    OfficerAssignment assignment,
+  ) {
+    final isAcceptStage =
+        assignment.status == AssignmentStatus.pendingAcceptance;
+    final isStartStage = assignment.status == AssignmentStatus.accepted;
+    if (!isAcceptStage && !isStartStage) return null;
+
+    final c = KotaKuColors.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: Border(top: BorderSide(color: c.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: ValueKey(
+                isAcceptStage
+                    ? 'officer-accept-task-button'
+                    : 'officer-start-work-button',
+              ),
+              onPressed: () => isAcceptStage
+                  ? _acceptTask(report.id)
+                  : _startWork(report.id),
+              icon: Icon(
+                isAcceptStage
+                    ? Icons.check_circle_outline_rounded
+                    : Icons.construction_rounded,
+                size: 18,
+              ),
+              label: Text(
+                isAcceptStage ? 'Terima Tugas' : 'Mulai Pengerjaan',
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -467,8 +494,9 @@ class _OfficerTaskDetailPageState extends State<OfficerTaskDetailPage> {
         setState(() => _evidencePhotos.add(pickedPath!));
       }
     } catch (error) {
+      debugPrint('OfficerTaskDetailPage._chooseEvidencePhoto error: $error');
       if (mounted) {
-        _showMessage('Tidak dapat memilih foto: $error');
+        _showMessage('Tidak dapat memilih foto. Silakan coba lagi.');
       }
     }
   }
@@ -711,6 +739,65 @@ class _TaskLocationCard extends StatelessWidget {
                       fontFamily: 'monospace',
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('officer-copy-maps-button'),
+                        onPressed: () async {
+                          final url =
+                              'https://maps.google.com/?q='
+                              '${report.latitude.toStringAsFixed(6)},'
+                              '${report.longitude.toStringAsFixed(6)}';
+                          await Clipboard.setData(ClipboardData(text: url));
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context)
+                            ..clearSnackBars()
+                            ..showSnackBar(
+                              const SnackBar(
+                                content: Text('Tautan peta lokasi disalin.'),
+                              ),
+                            );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                        ),
+                        icon: const Icon(Icons.map_outlined, size: 15),
+                        label: const Text('Salin Tautan Peta'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const ValueKey('officer-copy-address-button'),
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: report.address),
+                          );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context)
+                            ..clearSnackBars()
+                            ..showSnackBar(
+                              const SnackBar(
+                                content: Text('Alamat lokasi disalin.'),
+                              ),
+                            );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                        ),
+                        icon: const Icon(Icons.copy_rounded, size: 15),
+                        label: const Text('Salin Alamat'),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -736,21 +823,34 @@ class _PublicStatusNotice extends StatelessWidget {
         borderRadius: BorderRadius.circular(KotaKuLayout.radiusButton),
         border: Border.all(color: c.border),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline_rounded, size: 18, color: c.textSecondary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Status publik laporan saat ini "${publicStatus.label}". Petugas '
-              'hanya memperbarui status internal dan mengirim bukti; status '
-              'publik ditetapkan oleh Operator.',
-              style: TextStyle(
-                color: c.textSecondary,
-                fontSize: 12,
-                height: 1.4,
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(Icons.info_outline_rounded, size: 16, color: c.textSecondary),
+              Text(
+                'Status Publik:',
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
+              StatusBadge(status: publicStatus),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Petugas memperbarui progres internal dan mengirim bukti; '
+            'status publik ditetapkan oleh Operator.',
+            style: TextStyle(
+              color: c.textSecondary,
+              fontSize: 12,
+              height: 1.4,
             ),
           ),
         ],
@@ -759,58 +859,86 @@ class _PublicStatusNotice extends StatelessWidget {
   }
 }
 
-class _StageActionCard extends StatelessWidget {
-  const _StageActionCard({
-    required this.stepTitle,
-    required this.description,
-    required this.buttonKey,
-    required this.buttonIcon,
-    required this.buttonLabel,
-    required this.onPressed,
-  });
+class _OfficerProgressStepper extends StatelessWidget {
+  const _OfficerProgressStepper({required this.status});
 
-  final String stepTitle;
-  final String description;
-  final Key buttonKey;
-  final IconData buttonIcon;
-  final String buttonLabel;
-  final VoidCallback onPressed;
+  final AssignmentStatus status;
 
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              stepTitle,
-              style: TextStyle(
-                color: c.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
+    final currentStep = switch (status) {
+      AssignmentStatus.pendingAcceptance => 0,
+      AssignmentStatus.accepted => 1,
+      AssignmentStatus.inProgress => 2,
+      AssignmentStatus.needsRevision => 2,
+      AssignmentStatus.awaitingVerification => 3,
+      AssignmentStatus.verified => 3,
+    };
+
+    const labels = <String>['1. Terima', '2. Kerjakan', '3. Bukti'];
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusButton),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++) ...[
+            if (i > 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: i <= currentStep ? c.primary : c.textMuted,
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              description,
-              style: TextStyle(
-                color: c.textSecondary,
-                fontSize: 13,
-                height: 1.45,
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                decoration: BoxDecoration(
+                  color: i == currentStep
+                      ? c.primarySoft
+                      : (i < currentStep
+                            ? c.primary.withValues(alpha: 0.1)
+                            : c.surfaceSubtle),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: i == currentStep ? c.primary : Colors.transparent,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (i < currentStep) ...[
+                      Icon(Icons.check_rounded, size: 12, color: c.primary),
+                      const SizedBox(width: 3),
+                    ],
+                    Flexible(
+                      child: Text(
+                        labels[i],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: i <= currentStep ? c.primary : c.textMuted,
+                          fontSize: 11.5,
+                          fontWeight: i == currentStep
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              key: buttonKey,
-              onPressed: onPressed,
-              icon: Icon(buttonIcon, size: 18),
-              label: Text(buttonLabel),
             ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -849,7 +977,7 @@ class _EvidencePhotoThumb extends StatelessWidget {
                     Icon(Icons.image_outlined, color: c.primary, size: 24),
                     const SizedBox(height: 4),
                     Text(
-                      path.split(RegExp(r'[/\\]')).last,
+                      'Gagal memuat',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
