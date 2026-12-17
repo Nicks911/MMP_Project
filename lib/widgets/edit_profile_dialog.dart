@@ -63,9 +63,9 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
     try {
       final file = await _picker.pickImage(
         source: source,
-        maxWidth: 512,
-        maxHeight: 512,
-        imageQuality: 85,
+        maxWidth: 384,
+        maxHeight: 384,
+        imageQuality: 75,
       );
       if (file != null) {
         final bytes = await file.readAsBytes();
@@ -79,6 +79,16 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
           setState(() {
             _photoPath = 'data:$mime;base64,${base64Encode(bytes)}';
           });
+        } else if (widget.authStore.isFirebaseSession) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Ukuran foto terlalu besar. Pilih foto dengan ukuran lebih kecil.',
+                ),
+              ),
+            );
+          }
         } else {
           setState(() {
             _photoPath = file.path;

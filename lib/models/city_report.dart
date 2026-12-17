@@ -166,13 +166,15 @@ class CityReport {
     return '#LPR-${cleaned.substring(cleaned.length - 4)}';
   }
 
-  String get severityLabel => switch (severity) {
+  static String severityLabelOf(int severity) => switch (severity) {
     <= 1 => 'Ringan',
     2 => 'Rendah',
     3 => 'Sedang',
     4 => 'Tinggi',
     _ => 'Darurat',
   };
+
+  String get severityLabel => severityLabelOf(severity);
 
   CityReport copyWith({
     String? authorId,
@@ -181,6 +183,10 @@ class CityReport {
     String? authorPhotoUrl,
     String? title,
     String? description,
+    String? category,
+    String? address,
+    double? latitude,
+    double? longitude,
     int? votes,
     List<ReportComment>? comments,
     int? commentsCount,
@@ -203,10 +209,10 @@ class CityReport {
       authorPhotoUrl: authorPhotoUrl ?? this.authorPhotoUrl,
       title: title ?? this.title,
       description: description ?? this.description,
-      category: category,
-      address: address,
-      latitude: latitude,
-      longitude: longitude,
+      category: category ?? this.category,
+      address: address ?? this.address,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       votes: votes ?? this.votes,
@@ -227,14 +233,20 @@ class CityReport {
   Map<String, dynamic> toFirestore({DateTime? now}) {
     final updated = now ?? updatedAt ?? DateTime.now();
     final cleanPhotoUrl = isAnonymous ? null : authorPhotoUrl?.trim();
+    final hasValidAuthorPhoto = cleanPhotoUrl != null &&
+        cleanPhotoUrl.isNotEmpty &&
+        (((cleanPhotoUrl.startsWith('https://') ||
+                    cleanPhotoUrl.startsWith('http://')) &&
+                cleanPhotoUrl.length <= 1000) ||
+            (cleanPhotoUrl.length <= 250000 &&
+                RegExp(
+                  r'^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$',
+                ).hasMatch(cleanPhotoUrl)));
     return {
       'id': id,
       'authorId': authorId,
       'authorName': authorName,
-      if (cleanPhotoUrl != null &&
-          (cleanPhotoUrl.startsWith('https://') ||
-              cleanPhotoUrl.startsWith('http://')))
-        'authorPhotoUrl': cleanPhotoUrl,
+      if (hasValidAuthorPhoto) 'authorPhotoUrl': cleanPhotoUrl,
       'title': title,
       'description': description,
       'category': category,
@@ -606,6 +618,13 @@ enum FlagStatus {
   const FlagStatus(this.label);
 
   final String label;
+
+  static FlagStatus fromName(String? value) {
+    for (final item in FlagStatus.values) {
+      if (item.name == value) return item;
+    }
+    return FlagStatus.pending;
+  }
 }
 
 /// Violation classification assigned by Operator before escalating to Admin.
@@ -619,6 +638,13 @@ enum FlagClassification {
   const FlagClassification(this.label);
 
   final String label;
+
+  static FlagClassification fromName(String? value) {
+    for (final item in FlagClassification.values) {
+      if (item.name == value) return item;
+    }
+    return FlagClassification.other;
+  }
 
   static FlagClassification fromReason(String reason) {
     final lower = reason.toLowerCase();
@@ -657,6 +683,34 @@ class ContentFlag {
     this.reviewedAt,
   });
 
+  factory ContentFlag.fromFirestore(
+    Map<String, dynamic> data, {
+    String? id,
+  }) {
+    return ContentFlag(
+      id: (data['id'] as String?) ?? id ?? '',
+      reportId: (data['reportId'] as String?) ?? '',
+      reportTitle: (data['reportTitle'] as String?) ?? '',
+      reportCategory: (data['reportCategory'] as String?) ?? 'Lainnya',
+      reason: (data['reason'] as String?) ?? 'Spam',
+      reportedById: (data['reportedById'] as String?) ?? '',
+      reportedByName: (data['reportedByName'] as String?) ?? 'Warga Kota',
+      createdAt: parseFirestoreDateTime(data['createdAt']),
+      targetType: (data['targetType'] as String?) ?? 'report',
+      commentId: data['commentId'] as String?,
+      contentPreview: (data['contentPreview'] as String?) ?? '',
+      status: FlagStatus.fromName(data['status'] as String?),
+      classification: FlagClassification.fromName(
+        data['classification'] as String?,
+      ),
+      operatorNote: (data['operatorNote'] as String?) ?? '',
+      reviewedByName: data['reviewedByName'] as String?,
+      reviewedAt: data['reviewedAt'] == null
+          ? null
+          : parseFirestoreDateTime(data['reviewedAt']),
+    );
+  }
+
   final String id;
   final String reportId;
   final String reportTitle;
@@ -673,6 +727,28 @@ class ContentFlag {
   final String operatorNote;
   final String? reviewedByName;
   final DateTime? reviewedAt;
+
+  Map<String, dynamic> toFirestore() {
+    return {
+      'id': id,
+      'reportId': reportId,
+      'reportTitle': reportTitle,
+      'reportCategory': reportCategory,
+      'targetType': targetType,
+      if (commentId != null && commentId!.isNotEmpty) 'commentId': commentId,
+      'contentPreview': contentPreview,
+      'reason': reason,
+      'reportedById': reportedById,
+      'reportedByName': reportedByName,
+      'createdAt': Timestamp.fromDate(createdAt),
+      'status': status.name,
+      'classification': classification.name,
+      'operatorNote': operatorNote,
+      if (reviewedByName != null && reviewedByName!.isNotEmpty)
+        'reviewedByName': reviewedByName,
+      if (reviewedAt != null) 'reviewedAt': Timestamp.fromDate(reviewedAt!),
+    };
+  }
 
   ContentFlag copyWith({
     FlagStatus? status,

@@ -272,72 +272,18 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _showForgotPasswordDialog() async {
-    final c = KotaKuColors.of(context);
-    final resetEmailController = TextEditingController(
-      text: _emailController.text.trim(),
-    );
-    final dialogFormKey = GlobalKey<FormState>();
-
-    final submitted = await showDialog<bool>(
+    final resultMessage = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Lupa Kata Sandi'),
-        content: Form(
-          key: dialogFormKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Masukkan email akun Anda untuk menerima tautan pengaturan '
-                'ulang kata sandi.',
-                style: TextStyle(
-                  color: c.textSecondary,
-                  fontSize: 13,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: resetEmailController,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Email',
-                  hintText: 'nama@kotaku.id',
-                  prefixIcon: Icon(Icons.email_outlined),
-                ),
-                validator: AuthValidator.validateEmail,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (dialogFormKey.currentState?.validate() ?? false) {
-                widget.authStore.requestPasswordReset(
-                  resetEmailController.text,
-                );
-                Navigator.pop(context, true);
-              }
-            },
-            child: const Text('Kirim Tautan'),
-          ),
-        ],
+      barrierDismissible: false,
+      builder: (_) => _ForgotPasswordDialog(
+        initialEmail: _emailController.text.trim(),
+        authStore: widget.authStore,
       ),
     );
 
-    resetEmailController.dispose();
-
-    if (submitted == true && mounted) {
+    if (resultMessage != null && resultMessage.isNotEmpty && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(AuthStore.passwordResetNeutralMessage),
-        ),
+        SnackBar(content: Text(resultMessage)),
       );
     }
   }
@@ -557,6 +503,125 @@ class _LoginPageState extends State<LoginPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ForgotPasswordDialog extends StatefulWidget {
+  const _ForgotPasswordDialog({
+    required this.initialEmail,
+    required this.authStore,
+  });
+
+  final String initialEmail;
+  final AuthStore authStore;
+
+  @override
+  State<_ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
+}
+
+class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _emailController;
+  bool _sending = false;
+  String? _dialogError;
+
+  @override
+  void initState() {
+    super.initState();
+    _emailController = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_sending || !(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _sending = true;
+      _dialogError = null;
+    });
+    final result = await widget.authStore.requestPasswordResetAsync(
+      _emailController.text,
+    );
+    if (!mounted) return;
+    if (result.isSuccess) {
+      Navigator.of(context).pop(result.message);
+    } else {
+      setState(() {
+        _sending = false;
+        _dialogError = result.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    return AlertDialog(
+      title: const Text('Lupa Kata Sandi'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Masukkan email akun Anda untuk menerima tautan pengaturan '
+                'ulang kata sandi.',
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _emailController,
+                enabled: !_sending,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  hintText: 'nama@kotaku.id',
+                  prefixIcon: Icon(Icons.email_outlined),
+                ),
+                validator: AuthValidator.validateEmail,
+              ),
+              if (_dialogError != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _dialogError!,
+                  style: TextStyle(
+                    color: c.danger,
+                    fontSize: 12.5,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _sending ? null : () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: _sending ? null : _submit,
+          child: _sending
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Kirim Tautan'),
+        ),
+      ],
     );
   }
 }

@@ -31,11 +31,13 @@ final demoReports = <CityReport>[
     ),
     comments: [
       ReportComment(
+        id: 'comment-seed-1',
         author: 'Dewi Lestari',
         message: 'Saya juga melihat ini tadi pagi, lubangnya makin parah.',
         createdAt: DateTime.now().subtract(const Duration(minutes: 50)),
       ),
       ReportComment(
+        id: 'comment-seed-2',
         author: 'Rizky Ramadhan',
         message: 'Sudah diteruskan ke tim penambalan jalan.',
         createdAt: DateTime.now().subtract(const Duration(minutes: 20)),
@@ -79,6 +81,7 @@ final demoReports = <CityReport>[
     ),
     comments: [
       ReportComment(
+        id: 'comment-seed-3',
         author: 'Agus Setiawan',
         message: 'Terima kasih, tadi lihat petugas sudah di lokasi.',
         createdAt: DateTime.now().subtract(const Duration(hours: 2)),
@@ -246,6 +249,7 @@ final demoReports = <CityReport>[
     severity: 4,
     comments: [
       ReportComment(
+        id: 'comment-seed-4',
         author: 'Siti',
         message: 'Hampir terpeleset di titik ini kemarin sore.',
         createdAt: DateTime.now().subtract(const Duration(hours: 1)),
@@ -342,6 +346,7 @@ final demoReports = <CityReport>[
     severity: 5,
     comments: [
       ReportComment(
+        id: 'comment-seed-5',
         author: 'Bambang',
         message: 'Mohon prioritas darurat, lalu lintas Dago sangat padat.',
         createdAt: DateTime.now().subtract(const Duration(hours: 8)),

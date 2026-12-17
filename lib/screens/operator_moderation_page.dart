@@ -114,14 +114,19 @@ class _ModerationQueueViewState extends State<ModerationQueueView> {
   }
 
   Future<void> _confirmSoftDelete(ContentFlag flag) async {
+    final isComment = flag.targetType == 'comment';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Hapus Konten Laporan?'),
+        title: Text(
+          isComment ? 'Hapus Komentar?' : 'Hapus Konten Laporan?',
+        ),
         content: Text(
-          'Laporan "${flag.reportTitle}" akan disembunyikan dari forum publik '
-          'dan diganti dengan keterangan telah dihapus oleh admin tanpa merusak '
-          'riwayat diskusi.',
+          isComment
+              ? 'Komentar pada "${flag.reportTitle}" akan diganti menjadi penanda terhapus di forum publik.'
+              : 'Laporan "${flag.reportTitle}" akan disembunyikan dari forum publik '
+                    'dan diganti dengan keterangan telah dihapus oleh admin tanpa merusak '
+                    'riwayat diskusi.',
         ),
         actions: [
           TextButton(
@@ -147,7 +152,9 @@ class _ModerationQueueViewState extends State<ModerationQueueView> {
       SnackBar(
         content: Text(
           ok
-              ? 'Laporan telah dihapus dari forum publik.'
+              ? (isComment
+                    ? 'Komentar telah dihapus dari forum publik.'
+                    : 'Laporan telah dihapus dari forum publik.')
               : 'Tindakan moderasi hanya untuk Admin aktif.',
         ),
       ),

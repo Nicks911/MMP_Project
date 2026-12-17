@@ -1969,7 +1969,11 @@ class _ProfileTabState extends State<_ProfileTab> {
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                            builder: (_) => MyReportsPage(store: widget.store),
+                            builder: (_) => MyReportsPage(
+                              store: widget.store,
+                              currentUser: user,
+                              authStore: widget.authStore,
+                            ),
                           ),
                         ),
                       ),

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../app/design_tokens.dart';
+import '../models/app_user.dart';
 import '../models/city_report.dart';
+import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
 import '../widgets/empty_state_view.dart';
 import '../widgets/offline_banner.dart';
@@ -14,9 +16,16 @@ import 'report_detail_page.dart';
 /// - Displays own reports with offline indicator ('Menunggu sinkron') and retry button
 /// - Draft tab shows saved drafts; tapping resumes editing in CreateReportPage
 class MyReportsPage extends StatefulWidget {
-  const MyReportsPage({super.key, required this.store});
+  const MyReportsPage({
+    super.key,
+    required this.store,
+    this.currentUser,
+    this.authStore,
+  });
 
   final CitizenStore store;
+  final AppUser? currentUser;
+  final AuthStore? authStore;
 
   @override
   State<MyReportsPage> createState() => _MyReportsPageState();
@@ -137,6 +146,8 @@ class _MyReportsPageState extends State<MyReportsPage>
               builder: (_) => ReportDetailPage(
                 store: store,
                 reportId: report.id,
+                currentUser: widget.currentUser,
+                availableOfficers: widget.authStore?.activeOfficers ?? const [],
               ),
             ),
           ),
@@ -180,6 +191,8 @@ class _MyReportsPageState extends State<MyReportsPage>
               builder: (_) => ReportDetailPage(
                 store: store,
                 reportId: report.id,
+                currentUser: widget.currentUser,
+                availableOfficers: widget.authStore?.activeOfficers ?? const [],
               ),
             ),
           ),

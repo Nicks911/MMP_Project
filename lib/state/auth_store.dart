@@ -35,6 +35,13 @@ class AuthResult {
     );
   }
 
+  factory AuthResult.ok(String message) {
+    return AuthResult._(
+      status: AuthStatus.success,
+      message: message,
+    );
+  }
+
   factory AuthResult.failure(
     AuthStatus status,
     String message, {
@@ -232,7 +239,7 @@ class AuthStore extends ChangeNotifier {
       }
       _currentUser = profile;
       _isFirebaseSession = true;
-      _bindAdminUsersStreamIfNeeded(profile);
+      _bindUsersStreamIfNeeded(profile);
       notifyListeners();
     } catch (error) {
       debugPrint('AuthStore.restoreSession error: $error');
@@ -320,7 +327,7 @@ class AuthStore extends ChangeNotifier {
       _lockoutUntil = null;
       _currentUser = profile;
       _isFirebaseSession = true;
-      _bindAdminUsersStreamIfNeeded(profile);
+      _bindUsersStreamIfNeeded(profile);
       notifyListeners();
       return AuthResult.success(profile);
     } on FirebaseAuthException catch (e) {
@@ -488,7 +495,7 @@ class AuthStore extends ChangeNotifier {
       _lockoutUntil = null;
       _currentUser = profile;
       _isFirebaseSession = true;
-      _bindAdminUsersStreamIfNeeded(profile);
+      _bindUsersStreamIfNeeded(profile);
       notifyListeners();
       return AuthResult.success(
         profile,
@@ -991,6 +998,53 @@ class AuthStore extends ChangeNotifier {
       'Jika alamat email tersebut terdaftar di KotaKu Lapor, tautan '
       'pengaturan ulang kata sandi telah dikirim ke kotak masuk Anda.';
 
+  /// Async password-reset request with connection/rate-limit error feedback
+  /// while preserving neutral response when an email is unknown.
+  Future<AuthResult> requestPasswordResetAsync(String email) async {
+    final emailError = AuthValidator.validateEmail(email);
+    if (emailError != null) {
+      return AuthResult.failure(AuthStatus.validationError, emailError);
+    }
+
+    if (_useFirebase && _firebaseAuth != null) {
+      try {
+        await _firebaseAuth
+            .sendPasswordResetEmail(
+              email: AuthValidator.normalizeEmail(email),
+            )
+            .timeout(firebaseTimeout);
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'user-not-found' || e.code == 'invalid-email') {
+          return AuthResult.ok(passwordResetNeutralMessage);
+        }
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          switch (e.code) {
+            'too-many-requests' =>
+              'Terlalu banyak permintaan. Tunggu beberapa saat lalu coba lagi.',
+            'network-request-failed' =>
+              'Koneksi internet bermasalah. Periksa jaringan Anda lalu coba lagi.',
+            _ =>
+              'Gagal mengirim tautan pengaturan ulang. Silakan coba lagi.',
+          },
+        );
+      } on TimeoutException {
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Waktu koneksi habis. Periksa internet Anda lalu coba lagi.',
+        );
+      } catch (e) {
+        debugPrint('requestPasswordResetAsync error: $e');
+        return AuthResult.failure(
+          AuthStatus.validationError,
+          'Gagal mengirim tautan pengaturan ulang. Silakan coba lagi.',
+        );
+      }
+    }
+
+    return AuthResult.ok(passwordResetNeutralMessage);
+  }
+
   Future<AuthResult> updateUserProfileAsync({
     required String name,
     String? photoUrl,
@@ -1018,11 +1072,11 @@ class AuthStore extends ChangeNotifier {
     }
 
     final cleanPhotoUrl = photoUrl?.trim();
+    final hasPhoto = cleanPhotoUrl != null && cleanPhotoUrl.isNotEmpty;
     final updatedUser = user.copyWith(
       name: trimmedName,
-      photoUrl: cleanPhotoUrl != null && cleanPhotoUrl.isNotEmpty
-          ? cleanPhotoUrl
-          : null,
+      photoUrl: hasPhoto ? cleanPhotoUrl : null,
+      clearPhotoUrl: !hasPhoto,
     );
 
     if (_isFirebaseSession && _firebaseAuth != null && _repository != null) {
@@ -1227,19 +1281,26 @@ class AuthStore extends ChangeNotifier {
     }
   }
 
-  void _bindAdminUsersStreamIfNeeded(AppUser user) {
+  void _bindUsersStreamIfNeeded(AppUser user) {
     _usersSub?.cancel();
     _usersSub = null;
-    if (user.role != UserRole.admin || _repository == null) return;
-    _usersSub = _repository.watchAllUsers().listen(
-      (users) {
-        _firestoreUsers = users;
-        notifyListeners();
-      },
-      onError: (Object error) {
-        debugPrint('AuthStore.watchAllUsers error: $error');
-      },
-    );
+    if ((user.role != UserRole.admin && user.role != UserRole.operator) ||
+        _repository == null) {
+      return;
+    }
+    try {
+      _usersSub = _repository.watchAllUsers().listen(
+        (users) {
+          _firestoreUsers = users;
+          notifyListeners();
+        },
+        onError: (Object error) {
+          debugPrint('AuthStore.watchAllUsers error: $error');
+        },
+      );
+    } catch (error) {
+      debugPrint('AuthStore._bindUsersStreamIfNeeded note: $error');
+    }
   }
 
   @override

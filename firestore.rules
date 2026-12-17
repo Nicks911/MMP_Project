@@ -13,7 +13,7 @@ service cloud.firestore {
     //   - name: string (required, 2..60 chars)
     //   - email: string (required, immutable for non-admin, valid email <= 120 chars)
     //   - role: string (required, enum: warga|operator|petugas|admin, admin-only change)
-    //   - photoUrl: string (optional, <= 1000 chars, valid http(s) URL)
+    //   - photoUrl: string (optional, <= 1000 chars valid http(s) URL or <= 250000 chars base64 image data URI)
     //   - isSuspended: bool (required, admin-only change)
     //   - suspendedReason: string (optional, <= 300 chars)
     //   - points: int (required, >= 0, admin-only change)
@@ -27,7 +27,7 @@ service cloud.firestore {
     //   - id: string (required, immutable, == reportId)
     //   - authorId: string (required, immutable, == request.auth.uid on create)
     //   - authorName: string (required, immutable, 1..80 chars)
-    //   - authorPhotoUrl: string (optional, immutable, <= 1000 chars, valid http(s) URL)
+    //   - authorPhotoUrl: string (optional, immutable, <= 1000 chars valid http(s) URL or <= 250000 chars base64 image data URI)
     //   - title: string (required, 3..120 chars)
     //   - description: string (required, 5..2000 chars)
     //   - category: string (required, enum)
@@ -69,11 +69,30 @@ service cloud.firestore {
     //   - officerName: string (required, immutable, 2..60 chars)
     //   - outcome: string (required, immutable, enum: resolved|constrained)
     //   - officerNote: string (required, immutable, 5..500 chars)
-    //   - evidencePhotoPaths: list<string> (required, immutable, 1..5 items, each <= 1000 chars)
+    //   - evidencePhotoPaths: list<string> (required, immutable, 1..5 items, each <= 1000 chars path/URL or <= 250000 chars base64 image data URI)
     //   - assignmentStatus: string (required, enum: awaitingVerification|needsRevision|verified)
     //   - submittedAt: timestamp (required, immutable)
     //   - verificationNote: string (optional, <= 500 chars)
     //   - verifiedAt: timestamp (optional)
+    //
+    // Collection: content_flags
+    // Document ID: {flagId}
+    //   - id: string (required, immutable, == flagId)
+    //   - reportId: string (required, immutable, 1..128 chars)
+    //   - reportTitle: string (required, immutable, 1..150 chars)
+    //   - reportCategory: string (required, immutable, 1..60 chars)
+    //   - targetType: string (required, immutable, enum: report|comment)
+    //   - commentId: string (optional, immutable, 1..128 chars if non-null)
+    //   - contentPreview: string (required, immutable, 0..500 chars)
+    //   - reason: string (required, immutable, 1..120 chars)
+    //   - reportedById: string (required, immutable, == request.auth.uid on create, 1..128 chars)
+    //   - reportedByName: string (required, immutable, 1..80 chars)
+    //   - createdAt: timestamp (required, immutable)
+    //   - status: string (required, pending on create; enum: pending|escalatedToAdmin|dismissed|resolved; resolved is admin-only)
+    //   - classification: string (required, enum: spam|hoax|inappropriate|duplicate|other)
+    //   - operatorNote: string (required, 0..500 chars)
+    //   - reviewedByName: string (optional, absent/null on create, 1..80 chars if non-null)
+    //   - reviewedAt: timestamp (optional, absent/null on create)
     //
     // ===============================================================
 
@@ -102,7 +121,7 @@ service cloud.firestore {
     }
 
     function isActiveUser() {
-      return !hasUserProfile() || currentUserData().isSuspended == false;
+      return isAuthenticated() && (!hasUserProfile() || currentUserData().isSuspended == false);
     }
 
     function isAdmin() {
@@ -110,11 +129,11 @@ service cloud.firestore {
     }
 
     function isOperator() {
-      return isActiveUser() && currentUserData().role == 'operator';
+      return hasUserProfile() && currentUserData().isSuspended == false && currentUserData().role == 'operator';
     }
 
     function isPetugas() {
-      return isActiveUser() && currentUserData().role == 'petugas';
+      return hasUserProfile() && currentUserData().isSuspended == false && currentUserData().role == 'petugas';
     }
 
     function hasRequiredFields(data, fields) {
@@ -147,33 +166,34 @@ service cloud.firestore {
         (val.matches('^https://.*') || val.matches('^http://.*'));
     }
 
-    function isValidReportPhoto(val) {
-      return val is string && (
-        (val.size() >= 1 && val.size() <= 1000) ||
-        (val.size() <= 250000 &&
-          val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
-      );
+    function isValidBase64ImageUri(val) {
+      return val is string &&
+        val.size() <= 250000 &&
+        val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$');
     }
 
-    function isValidPhotoList(listData) {
-      return listData is list &&
-        listData.size() >= 1 &&
-        listData.size() <= 5 &&
-        validString(listData[0], 1, 1000) &&
-        (listData.size() < 2 || validString(listData[1], 1, 1000)) &&
-        (listData.size() < 3 || validString(listData[2], 1, 1000)) &&
-        (listData.size() < 4 || validString(listData[3], 1, 1000)) &&
-        (listData.size() < 5 || validString(listData[4], 1, 1000));
+    function isValidAvatarPhoto(val) {
+      return isValidHttpUrl(val) || isValidBase64ImageUri(val);
+    }
+
+    function isValidReportPhoto(val) {
+      return validString(val, 1, 1000) || isValidBase64ImageUri(val);
     }
 
     function isValidOptionalPhotoList(listData) {
       return listData is list &&
         listData.size() <= 5 &&
-        (listData.size() < 1 || validString(listData[0], 1, 1000)) &&
-        (listData.size() < 2 || validString(listData[1], 1, 1000)) &&
-        (listData.size() < 3 || validString(listData[2], 1, 1000)) &&
-        (listData.size() < 4 || validString(listData[3], 1, 1000)) &&
-        (listData.size() < 5 || validString(listData[4], 1, 1000));
+        (listData.size() < 1 || isValidReportPhoto(listData[0])) &&
+        (listData.size() < 2 || isValidReportPhoto(listData[1])) &&
+        (listData.size() < 3 || isValidReportPhoto(listData[2])) &&
+        (listData.size() < 4 || isValidReportPhoto(listData[3])) &&
+        (listData.size() < 5 || isValidReportPhoto(listData[4]));
+    }
+
+    function isValidPhotoList(listData) {
+      return listData is list &&
+        listData.size() >= 1 &&
+        isValidOptionalPhotoList(listData);
     }
 
     // ===============================================================
@@ -209,7 +229,7 @@ service cloud.firestore {
         validString(data.name, 2, 60) &&
         isValidEmail(data.email) &&
         data.role in ['warga', 'operator', 'petugas', 'admin'] &&
-        (!('photoUrl' in data) || data.photoUrl == null || isValidHttpUrl(data.photoUrl)) &&
+        (!('photoUrl' in data) || data.photoUrl == null || isValidAvatarPhoto(data.photoUrl)) &&
         data.isSuspended is bool &&
         (!('suspendedReason' in data) || data.suspendedReason == null || validString(data.suspendedReason, 0, 300)) &&
         data.points is int && data.points >= 0 && data.points <= 1000000 &&
@@ -336,7 +356,7 @@ service cloud.firestore {
         data.id == reportId &&
         validString(data.authorId, 1, 128) &&
         validString(data.authorName, 1, 80) &&
-        (!('authorPhotoUrl' in data) || data.authorPhotoUrl == null || isValidHttpUrl(data.authorPhotoUrl)) &&
+        (!('authorPhotoUrl' in data) || data.authorPhotoUrl == null || isValidAvatarPhoto(data.authorPhotoUrl)) &&
         validString(data.title, 3, 120) &&
         validString(data.description, 5, 2000) &&
         isValidCategory(data.category) &&
@@ -383,23 +403,56 @@ service cloud.firestore {
         );
     }
 
-    function isValidReportCommentCounterUpdate(reportId) {
-      let commentId = request.resource.data.lastCommentId;
+    function isValidCommentCounterBatch(reportId, commentId) {
       let commentPath = /databases/$(database)/documents/reports/$(reportId)/comments/$(commentId);
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount', 'lastCommentId']) &&
-        validString(commentId, 1, 128) &&
-        request.resource.data.commentsCount == resource.data.commentsCount + 1 &&
-        !exists(commentPath) &&
+      return !exists(commentPath) &&
         getAfter(commentPath) != null;
     }
 
-    // Petugas can ONLY update internal assignment stages; public status MUST remain unchanged.
-    function isValidOfficerAssignmentUpdate() {
-      let prev = resource.data.assignment;
-      let next = request.resource.data.assignment;
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assignment', 'updatedAt']) &&
-        request.resource.data.status == resource.data.status &&
-        prev != null &&
+    function isValidReportCommentCounterUpdate(reportId) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount', 'lastCommentId']) &&
+        'lastCommentId' in request.resource.data &&
+        validString(request.resource.data.lastCommentId, 1, 128) &&
+        request.resource.data.commentsCount == resource.data.commentsCount + 1 &&
+        isValidCommentCounterBatch(reportId, request.resource.data.lastCommentId);
+    }
+
+    function isValidCitizenReportEdit() {
+      return isActiveUser() &&
+        isOwner(resource.data.authorId) &&
+        resource.data.status == 'reported' &&
+        resource.data.isDeleted == false &&
+        (!('assignment' in resource.data) || resource.data.assignment == null) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title',
+          'description',
+          'category',
+          'address',
+          'latitude',
+          'longitude',
+          'severity',
+          'updatedAt'
+        ]) &&
+        areImmutableFieldsUnchanged([
+          'id',
+          'authorId',
+          'authorName',
+          'authorPhotoUrl',
+          'isAnonymous',
+          'status',
+          'votes',
+          'commentsCount',
+          'lastCommentId',
+          'photoPath',
+          'isPinned',
+          'isDeleted',
+          'createdAt',
+          'assignment'
+        ]);
+    }
+
+    function isValidOfficerAssignmentTransition(prev, next) {
+      return prev != null &&
         next != null &&
         prev.officerId == request.auth.uid &&
         next.officerId == prev.officerId &&
@@ -419,6 +472,15 @@ service cloud.firestore {
             validString(next.officerNote, 5, 500) &&
             isValidPhotoList(next.evidencePhotoPaths))
         );
+    }
+
+    // Petugas can ONLY update internal assignment stages; public status MUST remain unchanged.
+    function isValidOfficerAssignmentUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assignment', 'updatedAt']) &&
+        request.resource.data.status == resource.data.status &&
+        'assignment' in resource.data &&
+        'assignment' in request.resource.data &&
+        isValidOfficerAssignmentTransition(resource.data.assignment, request.resource.data.assignment);
     }
 
     function isValidOperatorReportUpdate() {
@@ -554,6 +616,92 @@ service cloud.firestore {
         (!('verifiedAt' in data) || data.verifiedAt == null || data.verifiedAt is timestamp);
     }
 
+    function isValidContentFlagDoc(data, flagId) {
+      return hasOnlyAllowedFields(data, [
+          'id',
+          'reportId',
+          'reportTitle',
+          'reportCategory',
+          'targetType',
+          'commentId',
+          'contentPreview',
+          'reason',
+          'reportedById',
+          'reportedByName',
+          'createdAt',
+          'status',
+          'classification',
+          'operatorNote',
+          'reviewedByName',
+          'reviewedAt'
+        ]) &&
+        hasRequiredFields(data, [
+          'id',
+          'reportId',
+          'reportTitle',
+          'reportCategory',
+          'targetType',
+          'contentPreview',
+          'reason',
+          'reportedById',
+          'reportedByName',
+          'createdAt',
+          'status',
+          'classification',
+          'operatorNote'
+        ]) &&
+        data.id == flagId &&
+        validString(data.reportId, 1, 128) &&
+        validString(data.reportTitle, 1, 150) &&
+        validString(data.reportCategory, 1, 60) &&
+        data.targetType in ['report', 'comment'] &&
+        (!('commentId' in data) || data.commentId == null || validString(data.commentId, 1, 128)) &&
+        validString(data.contentPreview, 0, 500) &&
+        validString(data.reason, 1, 120) &&
+        validString(data.reportedById, 1, 128) &&
+        validString(data.reportedByName, 1, 80) &&
+        data.createdAt is timestamp &&
+        data.status in ['pending', 'escalatedToAdmin', 'dismissed', 'resolved'] &&
+        data.classification in ['spam', 'hoax', 'inappropriate', 'duplicate', 'other'] &&
+        validString(data.operatorNote, 0, 500) &&
+        (!('reviewedByName' in data) || data.reviewedByName == null || validString(data.reviewedByName, 1, 80)) &&
+        (!('reviewedAt' in data) || data.reviewedAt == null || data.reviewedAt is timestamp);
+    }
+
+    function isValidContentFlagCreate(data, flagId) {
+      return isValidContentFlagDoc(data, flagId) &&
+        data.reportedById == request.auth.uid &&
+        data.status == 'pending' &&
+        (!('reviewedByName' in data) || data.reviewedByName == null) &&
+        (!('reviewedAt' in data) || data.reviewedAt == null);
+    }
+
+    function isValidContentFlagUpdate(data, flagId) {
+      return isValidContentFlagDoc(data, flagId) &&
+        areImmutableFieldsUnchanged([
+          'id',
+          'reportId',
+          'reportTitle',
+          'reportCategory',
+          'targetType',
+          'commentId',
+          'contentPreview',
+          'reason',
+          'reportedById',
+          'reportedByName',
+          'createdAt'
+        ]) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'classification',
+          'operatorNote',
+          'reviewedByName',
+          'reviewedAt'
+        ]) &&
+        (resource.data.status != 'resolved' || isAdmin()) &&
+        (data.status != 'resolved' || isAdmin());
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -607,6 +755,7 @@ service cloud.firestore {
         (
           isValidReportVoteUpdate(reportId) ||
           isValidReportCommentCounterUpdate(reportId) ||
+          isValidCitizenReportEdit() ||
           (isPetugas() && isValidOfficerAssignmentUpdate()) ||
           (isOperator() && isValidOperatorReportUpdate()) ||
           (isAdmin() && isValidAdminReportUpdate())
@@ -658,6 +807,19 @@ service cloud.firestore {
 
       allow update: if (isOperator() || isAdmin()) &&
         isValidAssignmentLogUpdate(request.resource.data);
+
+      allow delete: if isAdmin();
+    }
+
+    match /content_flags/{flagId} {
+      allow read: if isActiveUser() && (isOperator() || isAdmin());
+
+      allow create: if isActiveUser() &&
+        isValidContentFlagCreate(request.resource.data, flagId);
+
+      allow update: if isActiveUser() &&
+        (isOperator() || isAdmin()) &&
+        isValidContentFlagUpdate(request.resource.data, flagId);
 
       allow delete: if isAdmin();
     }

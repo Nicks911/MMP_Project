@@ -2656,7 +2656,7 @@ class _RoleProfileTab extends StatelessWidget {
               ),
             ),
             subtitle: Text(
-              'Tema, bahasa & preferensi aplikasi',
+              'Tema, data lokal & info aplikasi',
               style: TextStyle(color: c.textMuted, fontSize: 12),
             ),
             trailing: Icon(Icons.chevron_right_rounded, color: c.textMuted),

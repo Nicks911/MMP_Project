@@ -9,6 +9,9 @@ import '../data/demo_reports.dart';
 import '../models/app_user.dart';
 import '../models/city_report.dart';
 import '../services/firestore_repository.dart';
+import '../services/local_preferences_service.dart';
+
+export '../models/report_draft.dart' show ReportDraft;
 
 /// Outcome returned when submitting a report to Cloud Firestore or local state.
 class ReportSubmitResult {
@@ -25,37 +28,6 @@ class ReportSubmitResult {
   final bool savedOffline;
   final CityReport? report;
   final String? errorMessage;
-}
-
-/// Draft report structure saved locally when creating a report.
-class ReportDraft {
-  const ReportDraft({
-    this.title = '',
-    this.description = '',
-    this.category = 'Jalan',
-    this.address = '',
-    this.latitude,
-    this.longitude,
-    this.photoPath,
-    this.severity = 3,
-    this.isAnonymous = false,
-  });
-
-  final String title;
-  final String description;
-  final String category;
-  final String address;
-  final double? latitude;
-  final double? longitude;
-  final String? photoPath;
-  final int severity;
-  final bool isAnonymous;
-
-  bool get isEmpty =>
-      title.isEmpty &&
-      description.isEmpty &&
-      address.isEmpty &&
-      photoPath == null;
 }
 
 /// AI Assistant Chat Message model with optional related report IDs.
@@ -181,28 +153,37 @@ class CitizenStore extends ChangeNotifier {
     this._activeUserId = '',
     bool useFirebase = false,
     FirestoreRepository? repository,
+    LocalPreferencesService? localPreferences,
   }) : _reports = List.of(demoReports),
        _notifications = _buildInitialNotifications(),
        _flags = _buildInitialFlags(),
        _assignmentLogs = _buildInitialAssignmentLogs(demoReports),
        _useFirebase = useFirebase,
-       _repository = useFirebase ? (repository ?? FirestoreRepository()) : null;
+       _repository = useFirebase ? (repository ?? FirestoreRepository()) : null,
+       _localPrefs = localPreferences ?? LocalPreferencesService();
 
   final List<CityReport> _reports;
   final bool _useFirebase;
   final FirestoreRepository? _repository;
+  final LocalPreferencesService _localPrefs;
   final Map<String, List<ReportComment>> _commentsByReport = {};
   final Set<String> _upvotedReportIds = {};
   final Set<String> _checkedUpvoteReportIds = {};
+  final Map<String, Set<String>> _persistedReadNotifIds = {};
+  bool _localStateHydrated = false;
 
   String _activeUserName;
   String _activeUserId;
   String? _activeUserPhotoUrl;
+  UserRole? _activeUserRole;
   bool _isGuest = false;
   bool _firebaseSession = false;
   bool _hasAutoSeeded = false;
   bool _disposed = false;
   StreamSubscription<List<CityReport>>? _reportsSub;
+  StreamSubscription<List<ContentFlag>>? _flagsSub;
+  StreamSubscription<List<AssignmentLog>>? _logsSub;
+  final Map<String, StreamSubscription<List<ReportComment>>> _commentSubs = {};
 
   ReportDraft? _currentDraft;
   bool _isOffline = false;
@@ -329,14 +310,72 @@ class CitizenStore extends ChangeNotifier {
     );
   }
 
+  Future<void> hydrateLocalState() async {
+    if (_localStateHydrated) return;
+    _localStateHydrated = true;
+    final savedDraft = await _localPrefs.loadReportDraft();
+    final savedRead = await _localPrefs.loadReadNotifications();
+    if (_disposed) return;
+
+    var changed = false;
+    if (savedDraft != null && !savedDraft.isEmpty && _currentDraft == null) {
+      _currentDraft = savedDraft;
+      changed = true;
+    }
+    if (savedRead.isNotEmpty) {
+      savedRead.forEach((userId, ids) {
+        _persistedReadNotifIds.putIfAbsent(userId, () => <String>{}).addAll(ids);
+      });
+      if (_applyPersistedReadStateToNotifications()) {
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
+  }
+
+  bool _applyPersistedReadStateToNotifications() {
+    if (_persistedReadNotifIds.isEmpty) return false;
+    var changed = false;
+    for (var i = 0; i < _notifications.length; i++) {
+      final n = _notifications[i];
+      var nextIsRead = n.isRead;
+      Set<String>? nextReadBy;
+
+      final defaultIds = _persistedReadNotifIds['_default'];
+      if (defaultIds != null && defaultIds.contains(n.id) && !nextIsRead) {
+        nextIsRead = true;
+      }
+      _persistedReadNotifIds.forEach((userKey, ids) {
+        if (userKey == '_default' || !ids.contains(n.id)) return;
+        if (!n.readByUserIds.contains(userKey)) {
+          nextReadBy ??= Set<String>.of(n.readByUserIds);
+          nextReadBy!.add(userKey);
+          if (n.targetUserIds != null && n.targetUserIds!.length == 1) {
+            nextIsRead = true;
+          }
+        }
+      });
+      if (nextIsRead != n.isRead || nextReadBy != null) {
+        _notifications[i] = n.copyWith(
+          isRead: nextIsRead != n.isRead ? nextIsRead : null,
+          readByUserIds: nextReadBy,
+        );
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   void saveDraft(ReportDraft draft, {bool notify = true}) {
     _currentDraft = draft;
+    unawaited(_localPrefs.saveReportDraft(draft));
     if (notify) notifyListeners();
   }
 
   void clearDraft() {
     if (_currentDraft == null) return;
     _currentDraft = null;
+    unawaited(_localPrefs.saveReportDraft(null));
     notifyListeners();
   }
 
@@ -348,15 +387,18 @@ class CitizenStore extends ChangeNotifier {
     required String userName,
     required bool firebaseSession,
     String? userPhotoUrl,
+    UserRole? userRole,
     bool isGuest = false,
   }) {
     final sessionChanged =
         _firebaseSession != firebaseSession ||
         _activeUserId != userId ||
+        _activeUserRole != userRole ||
         _isGuest != isGuest;
     _activeUserId = userId;
     _activeUserName = userName;
     _activeUserPhotoUrl = userPhotoUrl;
+    _activeUserRole = userRole;
     _isGuest = isGuest;
 
     if (!sessionChanged) {
@@ -367,11 +409,22 @@ class CitizenStore extends ChangeNotifier {
     final wasFirebaseSession = _firebaseSession;
     _reportsSub?.cancel();
     _reportsSub = null;
+    _flagsSub?.cancel();
+    _flagsSub = null;
+    _logsSub?.cancel();
+    _logsSub = null;
+    for (final sub in _commentSubs.values) {
+      sub.cancel();
+    }
+    _commentSubs.clear();
+
     _firebaseSession =
         !isGuest && firebaseSession && _useFirebase && _repository != null;
 
     if (_firebaseSession && !wasFirebaseSession) {
       _notifications.removeWhere((n) => n.isDemoSeed);
+      _flags.clear();
+      _assignmentLogs.clear();
     }
 
     if (_firebaseSession && !_hasAutoSeeded) {
@@ -387,9 +440,16 @@ class CitizenStore extends ChangeNotifier {
         _notifications
           ..clear()
           ..addAll(_buildInitialNotifications());
+        _flags
+          ..clear()
+          ..addAll(_buildInitialFlags());
+        _assignmentLogs
+          ..clear()
+          ..addAll(_buildInitialAssignmentLogs(demoReports));
         _commentsByReport.clear();
         _upvotedReportIds.clear();
         _checkedUpvoteReportIds.clear();
+        _applyPersistedReadStateToNotifications();
       }
       if (isGuest || userId.isEmpty) {
         for (var i = 0; i < _reports.length; i++) {
@@ -446,6 +506,93 @@ class CitizenStore extends ChangeNotifier {
             debugPrint('CitizenStore.watchReports error: $error');
           },
         );
+
+    if (userRole == UserRole.operator || userRole == UserRole.admin) {
+      try {
+        _flagsSub = _repository.watchFlags().listen(
+          (remoteFlags) {
+            if (_disposed) return;
+            _flags
+              ..clear()
+              ..addAll(remoteFlags);
+            notifyListeners();
+          },
+          onError: (Object error) {
+            debugPrint('CitizenStore.watchFlags error: $error');
+          },
+        );
+      } catch (e) {
+        debugPrint('CitizenStore.watchFlags note: $e');
+      }
+    }
+
+    if (userRole == UserRole.admin) {
+      try {
+        _logsSub = _repository.watchVerifiedLogs().listen(
+          (remoteLogs) {
+            if (_disposed) return;
+            _assignmentLogs
+              ..clear()
+              ..addAll(remoteLogs);
+            notifyListeners();
+          },
+          onError: (Object error) {
+            debugPrint('CitizenStore.watchVerifiedLogs error: $error');
+          },
+        );
+      } catch (e) {
+        debugPrint('CitizenStore.watchVerifiedLogs note: $e');
+      }
+    } else if (userRole == UserRole.petugas && userId.isNotEmpty) {
+      try {
+        _logsSub = _repository.watchOfficerLogs(userId).listen(
+          (remoteLogs) {
+            if (_disposed) return;
+            _assignmentLogs
+              ..clear()
+              ..addAll(remoteLogs);
+            notifyListeners();
+          },
+          onError: (Object error) {
+            debugPrint('CitizenStore.watchOfficerLogs error: $error');
+          },
+        );
+      } catch (e) {
+        debugPrint('CitizenStore.watchOfficerLogs note: $e');
+      }
+    }
+  }
+
+  void startWatchingComments(String reportId) {
+    if (!_firebaseSession || _repository == null) return;
+    _commentSubs.remove(reportId)?.cancel();
+    try {
+      _commentSubs[reportId] = _repository
+          .watchComments(reportId)
+          .listen(
+            (fetched) {
+              if (_disposed) return;
+              _commentsByReport[reportId] = fetched;
+              final index = _reports.indexWhere((r) => r.id == reportId);
+              if (index != -1) {
+                _reports[index] = _reports[index].copyWith(
+                  comments: fetched,
+                  commentsCount: fetched.length,
+                );
+              }
+              notifyListeners();
+            },
+            onError: (Object error) {
+              debugPrint('CitizenStore.watchComments error: $error');
+            },
+          );
+    } catch (_) {
+      unawaited(loadComments(reportId));
+    }
+  }
+
+  void stopWatchingComments(String reportId) {
+    _commentSubs.remove(reportId)?.cancel();
   }
 
   Future<void> loadComments(String reportId) async {
@@ -1113,8 +1260,16 @@ class CitizenStore extends ChangeNotifier {
     if (report == null) return null;
     final cleanReason = reason.trim().isEmpty ? 'Spam' : reason.trim();
     final now = DateTime.now();
+    var flagId = 'flag-${now.microsecondsSinceEpoch}';
+    if (_firebaseSession && _repository != null) {
+      try {
+        final generatedId = _repository.newFlagId();
+        if (generatedId.isNotEmpty) flagId = generatedId;
+      } catch (_) {}
+    }
+
     final flag = ContentFlag(
-      id: 'flag-${now.microsecondsSinceEpoch}',
+      id: flagId,
       reportId: report.id,
       reportTitle: report.title,
       reportCategory: report.category,
@@ -1134,7 +1289,9 @@ class CitizenStore extends ChangeNotifier {
     );
     _flags.insert(0, flag);
     _pushNotification(
-      title: 'Laporan Perlu Ditinjau',
+      title: commentId == null
+          ? 'Laporan Perlu Ditinjau'
+          : 'Komentar Perlu Ditinjau',
       body:
           '"${report.title}" ditandai sebagai $cleanReason oleh '
           '${flag.reportedByName}.',
@@ -1143,6 +1300,19 @@ class CitizenStore extends ChangeNotifier {
       targetRoles: const {UserRole.operator},
     );
     notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      try {
+        unawaited(
+          _repository.createFlag(flag).catchError((Object e) {
+            debugPrint('flagReport sync error: $e');
+            return flag.id;
+          }),
+        );
+      } catch (e) {
+        debugPrint('flagReport sync note: $e');
+      }
+    }
     return flag;
   }
 
@@ -1168,12 +1338,13 @@ class CitizenStore extends ChangeNotifier {
     final current = _flags[index];
     if (current.status == FlagStatus.resolved) return false;
 
+    final reviewedAt = DateTime.now();
     _flags[index] = current.copyWith(
       status: FlagStatus.escalatedToAdmin,
       classification: classification,
       operatorNote: cleanNote,
       reviewedByName: operatorUser.name,
-      reviewedAt: DateTime.now(),
+      reviewedAt: reviewedAt,
     );
     _pushNotification(
       title: 'Eskalasi Moderasi dari Operator',
@@ -1185,6 +1356,27 @@ class CitizenStore extends ChangeNotifier {
       targetRoles: const {UserRole.admin},
     );
     notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      try {
+        unawaited(
+          _repository
+              .updateFlagReview(
+                flagId: flagId,
+                status: FlagStatus.escalatedToAdmin,
+                classification: classification,
+                operatorNote: cleanNote,
+                reviewedByName: operatorUser.name,
+                reviewedAt: reviewedAt,
+              )
+              .catchError((Object e) {
+                debugPrint('escalateFlagToAdmin sync error: $e');
+              }),
+        );
+      } catch (e) {
+        debugPrint('escalateFlagToAdmin sync note: $e');
+      }
+    }
     return true;
   }
 
@@ -1205,19 +1397,41 @@ class CitizenStore extends ChangeNotifier {
     final current = _flags[index];
     if (current.status == FlagStatus.resolved) return false;
 
+    final reviewedAt = DateTime.now();
+    final resolvedNote = operatorNote.trim().isNotEmpty
+        ? operatorNote.trim()
+        : 'Ditinjau oleh ${operatorUser.name}: tidak ditemukan pelanggaran.';
     _flags[index] = current.copyWith(
       status: FlagStatus.dismissed,
-      operatorNote: operatorNote.trim().isNotEmpty
-          ? operatorNote.trim()
-          : 'Ditinjau oleh ${operatorUser.name}: tidak ditemukan pelanggaran.',
+      operatorNote: resolvedNote,
       reviewedByName: operatorUser.name,
-      reviewedAt: DateTime.now(),
+      reviewedAt: reviewedAt,
     );
     notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      try {
+        unawaited(
+          _repository
+              .updateFlagReview(
+                flagId: flagId,
+                status: FlagStatus.dismissed,
+                operatorNote: resolvedNote,
+                reviewedByName: operatorUser.name,
+                reviewedAt: reviewedAt,
+              )
+              .catchError((Object e) {
+                debugPrint('markFlagReviewedNoViolation sync error: $e');
+              }),
+        );
+      } catch (e) {
+        debugPrint('markFlagReviewedNoViolation sync note: $e');
+      }
+    }
     return true;
   }
 
-  /// Admin-only moderation action: soft-deletes a flagged report as
+  /// Admin-only moderation action: soft-deletes a flagged report or comment as
   /// `<telah dihapus admin>` and resolves related flags.
   bool softDeleteFlaggedReportByAdmin({
     required String flagId,
@@ -1229,6 +1443,20 @@ class CitizenStore extends ChangeNotifier {
     final flagIndex = _flags.indexWhere((f) => f.id == flagId);
     if (flagIndex == -1) return false;
     final flag = _flags[flagIndex];
+    final reviewedAt = DateTime.now();
+
+    if (flag.targetType == 'comment' &&
+        flag.commentId != null &&
+        flag.commentId!.isNotEmpty) {
+      return _softDeleteCommentAndResolveFlags(
+        reportId: flag.reportId,
+        commentId: flag.commentId!,
+        adminUser: adminUser,
+        reviewedAt: reviewedAt,
+        reasonLabel: flag.classification.label,
+        forceResolveEvenIfCommentMissing: true,
+      );
+    }
 
     final reportIndex = _reports.indexWhere((r) => r.id == flag.reportId);
     final deletedAuthorId = reportIndex != -1
@@ -1240,17 +1468,20 @@ class CitizenStore extends ChangeNotifier {
         title: '<telah dihapus admin>',
         description: '<telah dihapus admin>',
         isDeleted: true,
-        updatedAt: DateTime.now(),
+        updatedAt: reviewedAt,
       );
     }
 
+    final resolvedFlagIds = <String>[];
     for (var i = 0; i < _flags.length; i++) {
-      if (_flags[i].reportId == flag.reportId) {
+      if (_flags[i].reportId == flag.reportId &&
+          _flags[i].targetType != 'comment') {
         _flags[i] = _flags[i].copyWith(
           status: FlagStatus.resolved,
           reviewedByName: adminUser.name,
-          reviewedAt: DateTime.now(),
+          reviewedAt: reviewedAt,
         );
+        resolvedFlagIds.add(_flags[i].id);
       }
     }
 
@@ -1276,7 +1507,160 @@ class CitizenStore extends ChangeNotifier {
       );
     }
     notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      try {
+        unawaited(
+          _repository
+              .softDeleteReportByAdmin(reportId: flag.reportId)
+              .catchError((Object e) {
+                debugPrint('softDeleteFlaggedReportByAdmin sync error: $e');
+              }),
+        );
+        for (final resolvedId in resolvedFlagIds) {
+          unawaited(
+            _repository
+                .updateFlagReview(
+                  flagId: resolvedId,
+                  status: FlagStatus.resolved,
+                  reviewedByName: adminUser.name,
+                  reviewedAt: reviewedAt,
+                )
+                .catchError((Object e) {
+                  debugPrint('softDeleteFlaggedReportByAdmin flag sync error: $e');
+                }),
+          );
+        }
+      } catch (e) {
+        debugPrint('softDeleteFlaggedReportByAdmin sync note: $e');
+      }
+    }
     return true;
+  }
+
+  bool _softDeleteCommentAndResolveFlags({
+    required String reportId,
+    required String commentId,
+    required AppUser adminUser,
+    required DateTime reviewedAt,
+    String? reasonLabel,
+    bool forceResolveEvenIfCommentMissing = false,
+  }) {
+    final reportIndex = _reports.indexWhere((r) => r.id == reportId);
+    final currentComments = reportIndex != -1
+        ? _reports[reportIndex].comments
+        : (_commentsByReport[reportId] ?? const <ReportComment>[]);
+    final commentIndex = currentComments.indexWhere((c) => c.id == commentId);
+    if (commentIndex == -1 && !forceResolveEvenIfCommentMissing) {
+      return false;
+    }
+
+    var deletedCommentAuthorId = '';
+    var reportTitle = reportIndex != -1 ? _reports[reportIndex].title : 'Laporan';
+    if (commentIndex != -1) {
+      final target = currentComments[commentIndex];
+      if (target.isDeleted && !forceResolveEvenIfCommentMissing) {
+        return false;
+      }
+      deletedCommentAuthorId = target.authorId;
+      final updatedComments = List<ReportComment>.of(currentComments);
+      updatedComments[commentIndex] = ReportComment(
+        id: target.id,
+        authorId: target.authorId,
+        author: target.author,
+        message: '<telah dihapus admin>',
+        createdAt: target.createdAt,
+        isDeleted: true,
+      );
+      _commentsByReport[reportId] = updatedComments;
+      if (reportIndex != -1) {
+        _reports[reportIndex] = _reports[reportIndex].copyWith(
+          comments: updatedComments,
+        );
+      }
+    }
+
+    final resolvedFlagIds = <String>[];
+    for (var i = 0; i < _flags.length; i++) {
+      final f = _flags[i];
+      if (f.reportId == reportId && f.commentId == commentId) {
+        if (reportTitle == 'Laporan' && f.reportTitle.isNotEmpty) {
+          reportTitle = f.reportTitle;
+        }
+        _flags[i] = f.copyWith(
+          status: FlagStatus.resolved,
+          reviewedByName: adminUser.name,
+          reviewedAt: reviewedAt,
+        );
+        resolvedFlagIds.add(f.id);
+      }
+    }
+
+    if (deletedCommentAuthorId.isNotEmpty &&
+        deletedCommentAuthorId != adminUser.id) {
+      _pushNotification(
+        title: 'Komentar Dihapus oleh Admin',
+        body: reasonLabel != null
+            ? 'Komentar Anda pada "$reportTitle" dihapus karena melanggar '
+                  'pedoman komunitas ($reasonLabel).'
+            : 'Komentar Anda pada "$reportTitle" dihapus oleh Admin.',
+        iconType: 'moderation',
+        reportId: reportId,
+        targetRoles: const {UserRole.warga},
+        targetUserIds: {deletedCommentAuthorId},
+      );
+    }
+    notifyListeners();
+
+    if (_firebaseSession && _repository != null) {
+      try {
+        unawaited(
+          _repository
+              .softDeleteCommentByAdmin(
+                reportId: reportId,
+                commentId: commentId,
+              )
+              .catchError((Object e) {
+                debugPrint('softDeleteCommentByAdmin sync error: $e');
+              }),
+        );
+        for (final resolvedId in resolvedFlagIds) {
+          unawaited(
+            _repository
+                .updateFlagReview(
+                  flagId: resolvedId,
+                  status: FlagStatus.resolved,
+                  reviewedByName: adminUser.name,
+                  reviewedAt: reviewedAt,
+                )
+                .catchError((Object e) {
+                  debugPrint('softDeleteCommentByAdmin flag sync error: $e');
+                }),
+          );
+        }
+      } catch (e) {
+        debugPrint('softDeleteCommentByAdmin sync note: $e');
+      }
+    }
+    return true;
+  }
+
+  /// Admin-only moderation action: soft-deletes a specific comment inside a
+  /// report thread as `<telah dihapus admin>` and resolves matching flags.
+  bool softDeleteCommentByAdmin({
+    required String reportId,
+    required String commentId,
+    required AppUser adminUser,
+  }) {
+    if (adminUser.role != UserRole.admin || adminUser.isSuspended) {
+      return false;
+    }
+    return _softDeleteCommentAndResolveFlags(
+      reportId: reportId,
+      commentId: commentId,
+      adminUser: adminUser,
+      reviewedAt: DateTime.now(),
+    );
   }
 
   /// Admin-only action: toggles whether a public report is pinned at the top
@@ -1379,6 +1763,7 @@ class CitizenStore extends ChangeNotifier {
       _pendingSyncReports.add(newReport);
       _reports.insert(0, newReport);
       _currentDraft = null;
+      unawaited(_localPrefs.saveReportDraft(null));
       notifyListeners();
       return ReportSubmitResult(
         success: true,
@@ -1402,6 +1787,7 @@ class CitizenStore extends ChangeNotifier {
         }
         _notifyReportSubmitted(newReport);
         _currentDraft = null;
+        unawaited(_localPrefs.saveReportDraft(null));
         notifyListeners();
         return ReportSubmitResult(
           success: true,
@@ -1432,11 +1818,142 @@ class CitizenStore extends ChangeNotifier {
     _reports.insert(0, newReport);
     _notifyReportSubmitted(newReport);
     _currentDraft = null;
+    unawaited(_localPrefs.saveReportDraft(null));
     notifyListeners();
     return ReportSubmitResult(
       success: true,
       syncedToFirestore: false,
       report: newReport,
+    );
+  }
+
+  /// Author self-edit on an unassigned report still in [ReportStatus.reported].
+  Future<ReportSubmitResult> updateOwnReportAsync({
+    required String reportId,
+    required String title,
+    required String description,
+    required String category,
+    required String address,
+    double? latitude,
+    double? longitude,
+    required int severity,
+  }) async {
+    if (_isGuest) {
+      return const ReportSubmitResult(
+        success: false,
+        errorMessage: 'Mode Tamu tidak dapat mengedit laporan.',
+      );
+    }
+    final index = _reports.indexWhere((r) => r.id == reportId);
+    if (index == -1) {
+      return const ReportSubmitResult(
+        success: false,
+        errorMessage: 'Laporan tidak ditemukan.',
+      );
+    }
+    final existing = _reports[index];
+    if (!existing.isMine ||
+        existing.isDeleted ||
+        existing.status != ReportStatus.reported ||
+        existing.assignment != null) {
+      return const ReportSubmitResult(
+        success: false,
+        errorMessage:
+            'Hanya laporan milik Anda yang masih berstatus Dilaporkan dan belum ditugaskan yang dapat diedit.',
+      );
+    }
+
+    final cleanTitle = title.trim();
+    final cleanDescription = description.trim();
+    final cleanAddress = address.trim();
+    final cleanCategory = category.trim();
+    if (cleanTitle.length < 5 || cleanTitle.length > 120) {
+      return const ReportSubmitResult(
+        success: false,
+        errorMessage: 'Judul laporan harus 5 hingga 120 karakter.',
+      );
+    }
+    if (cleanDescription.length < 10 || cleanDescription.length > 2000) {
+      return const ReportSubmitResult(
+        success: false,
+        errorMessage: 'Deskripsi laporan minimal 10 karakter.',
+      );
+    }
+    if (cleanAddress.length < 3 || cleanAddress.length > 300) {
+      return const ReportSubmitResult(
+        success: false,
+        errorMessage: 'Alamat atau lokasi minimal 3 karakter.',
+      );
+    }
+    if (cleanCategory.isEmpty) {
+      return const ReportSubmitResult(
+        success: false,
+        errorMessage: 'Kategori masalah harus dipilih.',
+      );
+    }
+
+    final nextLat = (latitude ?? existing.latitude).clamp(-90.0, 90.0);
+    final nextLng = (longitude ?? existing.longitude).clamp(-180.0, 180.0);
+    final nextSeverity = severity.clamp(1, 5);
+    final now = DateTime.now();
+
+    final repo = _repository;
+    final useLiveFirestore = _firebaseSession && repo != null && !_isOffline;
+    if (useLiveFirestore) {
+      try {
+        await repo
+            .updateReportByAuthor(
+              reportId: reportId,
+              title: cleanTitle,
+              description: cleanDescription,
+              category: cleanCategory,
+              address: cleanAddress,
+              latitude: nextLat,
+              longitude: nextLng,
+              severity: nextSeverity,
+            )
+            .timeout(const Duration(seconds: 15));
+      } on FirebaseException catch (e) {
+        debugPrint('updateOwnReportAsync FirebaseException: ${e.code} ${e.message}');
+        return ReportSubmitResult(
+          success: false,
+          errorMessage: _mapFirestoreSubmitError(e),
+        );
+      } on TimeoutException {
+        return const ReportSubmitResult(
+          success: false,
+          errorMessage:
+              'Waktu koneksi habis. Periksa koneksi internet lalu coba lagi.',
+        );
+      } catch (e) {
+        debugPrint('updateOwnReportAsync error: $e');
+        return const ReportSubmitResult(
+          success: false,
+          errorMessage: 'Gagal menyimpan perubahan laporan. Silakan coba lagi.',
+        );
+      }
+    }
+
+    final updated = existing.copyWith(
+      title: cleanTitle,
+      description: cleanDescription,
+      category: cleanCategory,
+      address: cleanAddress,
+      latitude: nextLat,
+      longitude: nextLng,
+      severity: nextSeverity,
+      updatedAt: now,
+    );
+    _reports[index] = updated;
+    final pendingIndex = _pendingSyncReports.indexWhere((r) => r.id == reportId);
+    if (pendingIndex != -1) {
+      _pendingSyncReports[pendingIndex] = updated;
+    }
+    notifyListeners();
+    return ReportSubmitResult(
+      success: true,
+      syncedToFirestore: useLiveFirestore,
+      report: updated,
     );
   }
 
@@ -2466,6 +2983,7 @@ class CitizenStore extends ChangeNotifier {
   void markAllNotificationsAsRead({UserRole? role, String? userId}) {
     var changed = false;
     final hasUserId = userId != null && userId.isNotEmpty;
+    final persistKey = hasUserId ? userId : '_default';
     for (var i = 0; i < _notifications.length; i++) {
       final n = _notifications[i];
       if (!n.isReadBy(userId: userId) && n.isVisibleTo(role, userId: userId)) {
@@ -2479,10 +2997,14 @@ class CitizenStore extends ChangeNotifier {
         } else {
           _notifications[i] = n.copyWith(isRead: true);
         }
+        _persistedReadNotifIds.putIfAbsent(persistKey, () => <String>{}).add(n.id);
         changed = true;
       }
     }
-    if (changed) notifyListeners();
+    if (changed) {
+      unawaited(_localPrefs.saveReadNotifications(_persistedReadNotifIds));
+      notifyListeners();
+    }
   }
 
   void markNotificationAsRead(String id, {String? userId}) {
@@ -2492,6 +3014,7 @@ class CitizenStore extends ChangeNotifier {
     if (n.isReadBy(userId: userId)) return;
 
     final hasUserId = userId != null && userId.isNotEmpty;
+    final persistKey = hasUserId ? userId : '_default';
     if (hasUserId) {
       final isSingleTarget =
           n.targetUserIds != null && n.targetUserIds!.length == 1;
@@ -2502,6 +3025,8 @@ class CitizenStore extends ChangeNotifier {
     } else {
       _notifications[index] = n.copyWith(isRead: true);
     }
+    _persistedReadNotifIds.putIfAbsent(persistKey, () => <String>{}).add(id);
+    unawaited(_localPrefs.saveReadNotifications(_persistedReadNotifIds));
     notifyListeners();
   }
 
@@ -2772,6 +3297,12 @@ class CitizenStore extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _reportsSub?.cancel();
+    _flagsSub?.cancel();
+    _logsSub?.cancel();
+    for (final sub in _commentSubs.values) {
+      sub.cancel();
+    }
+    _commentSubs.clear();
     super.dispose();
   }
 }

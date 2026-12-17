@@ -7,6 +7,7 @@ import '../models/app_user.dart';
 import '../screens/citizen_shell.dart';
 import '../screens/login_page.dart';
 import '../screens/role_dashboard_shell.dart';
+import '../services/local_preferences_service.dart';
 import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
 import 'design_tokens.dart';
@@ -32,6 +33,7 @@ class _KotaKuAppState extends State<KotaKuApp> {
   late AuthStore _authStore;
   late bool _ownsAuthStore;
   late final CitizenStore _citizenStore;
+  final LocalPreferencesService _localPrefs = LocalPreferencesService();
   ThemeMode _themeMode = ThemeMode.system;
   bool _showingLogin = false;
 
@@ -43,12 +45,24 @@ class _KotaKuAppState extends State<KotaKuApp> {
     _ownsAuthStore = widget.authStore == null;
     _authStore =
         widget.authStore ?? AuthStore(useFirebase: _firebaseEnabled);
-    _citizenStore = CitizenStore(useFirebase: _firebaseEnabled);
+    _citizenStore = CitizenStore(
+      useFirebase: _firebaseEnabled,
+      localPreferences: _localPrefs,
+    );
     _authStore.addListener(_syncActiveUser);
     _syncActiveUser();
+    unawaited(_hydrateLocalPreferences());
     if (_firebaseEnabled && widget.authStore == null) {
       unawaited(_authStore.restoreSession());
     }
+  }
+
+  Future<void> _hydrateLocalPreferences() async {
+    final savedTheme = await _localPrefs.loadThemeMode();
+    if (savedTheme != null && mounted && _themeMode != savedTheme) {
+      setState(() => _themeMode = savedTheme);
+    }
+    await _citizenStore.hydrateLocalState();
   }
 
   @override
@@ -85,6 +99,7 @@ class _KotaKuAppState extends State<KotaKuApp> {
         userId: user.id,
         userName: user.name,
         userPhotoUrl: user.photoUrl,
+        userRole: user.role,
         firebaseSession: _authStore.isFirebaseSession,
         isGuest: false,
       );
@@ -93,6 +108,7 @@ class _KotaKuAppState extends State<KotaKuApp> {
         userId: '',
         userName: AppUser.guest.name,
         userPhotoUrl: null,
+        userRole: null,
         firebaseSession: false,
         isGuest: true,
       );
@@ -119,6 +135,7 @@ class _KotaKuAppState extends State<KotaKuApp> {
   void _setThemeMode(ThemeMode mode) {
     if (_themeMode == mode) return;
     setState(() => _themeMode = mode);
+    unawaited(_localPrefs.saveThemeMode(mode));
   }
 
   @override

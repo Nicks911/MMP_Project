@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -485,10 +487,32 @@ class _OfficerTaskDetailPageState extends State<OfficerTaskDetailPage> {
       } else {
         final photo = await _picker.pickImage(
           source: source,
-          imageQuality: 80,
-          maxWidth: 1280,
+          imageQuality: 70,
+          maxWidth: 960,
         );
-        pickedPath = photo?.path;
+        if (photo != null) {
+          if (widget.store.isFirebaseSession) {
+            final bytes = await photo.readAsBytes();
+            const maxInlinePhotoBytes = 180 * 1024;
+            if (bytes.isEmpty || bytes.length > maxInlinePhotoBytes) {
+              if (mounted) {
+                _showMessage(
+                  'Ukuran foto bukti terlalu besar. Pilih foto lain atau ambil ulang.',
+                );
+              }
+              return;
+            }
+            final lower = photo.path.toLowerCase();
+            final mime = lower.endsWith('.png')
+                ? 'image/png'
+                : lower.endsWith('.webp')
+                ? 'image/webp'
+                : 'image/jpeg';
+            pickedPath = 'data:$mime;base64,${base64Encode(bytes)}';
+          } else {
+            pickedPath = photo.path;
+          }
+        }
       }
       if (pickedPath != null && pickedPath.isNotEmpty && mounted) {
         setState(() => _evidencePhotos.add(pickedPath!));

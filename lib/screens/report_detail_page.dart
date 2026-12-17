@@ -54,11 +54,12 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
   @override
   void initState() {
     super.initState();
-    widget.store.loadComments(widget.reportId);
+    widget.store.startWatchingComments(widget.reportId);
   }
 
   @override
   void dispose() {
+    widget.store.stopWatchingComments(widget.reportId);
     _commentController.dispose();
     super.dispose();
   }
@@ -83,6 +84,16 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
           );
         }
         final report = matches.first;
+        final isAdminViewer =
+            widget.currentUser != null &&
+            widget.currentUser!.role == UserRole.admin &&
+            !widget.currentUser!.isSuspended;
+        final canEditOwn =
+            !_isGuest &&
+            report.isMine &&
+            !report.isDeleted &&
+            report.status == ReportStatus.reported &&
+            report.assignment == null;
         return Scaffold(
           appBar: AppBar(
             title: const Text('Detail Laporan'),
@@ -91,6 +102,16 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                 tooltip: 'Opsi lainnya',
                 onSelected: (action) => _handleMenuAction(action, report),
                 itemBuilder: (context) => [
+                  if (canEditOwn)
+                    const PopupMenuItem(
+                      key: ValueKey('report-menu-edit'),
+                      value: 'edit',
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.edit_outlined),
+                        title: Text('Edit laporan'),
+                      ),
+                    ),
                   if (!_isGuest)
                     const PopupMenuItem(
                       value: 'flag',
@@ -356,7 +377,32 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
                           child: Column(
                             children: [
                               for (var i = 0; i < report.comments.length; i++) ...[
-                                _CommentTile(report.comments[i]),
+                                _CommentTile(
+                                  report.comments[i],
+                                  onAdminDelete:
+                                      isAdminViewer &&
+                                          report.comments[i].id.isNotEmpty
+                                      ? () => _confirmAdminDeleteComment(
+                                          report,
+                                          report.comments[i],
+                                        )
+                                      : null,
+                                  onFlag:
+                                      !_isGuest &&
+                                          !isAdminViewer &&
+                                          report.comments[i].id.isNotEmpty &&
+                                          (report
+                                                  .comments[i]
+                                                  .authorId
+                                                  .isEmpty ||
+                                              report.comments[i].authorId !=
+                                                  widget.currentUser?.id)
+                                      ? () => _showFlagDialog(
+                                          report,
+                                          comment: report.comments[i],
+                                        )
+                                      : null,
+                                ),
                                 if (i < report.comments.length - 1)
                                   const Divider(height: 1, indent: 56),
                               ],
@@ -484,6 +530,8 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
 
   Future<void> _handleMenuAction(String action, CityReport report) async {
     switch (action) {
+      case 'edit':
+        await _showEditOwnReportSheet(report);
       case 'flag':
         await _showFlagDialog(report);
       case 'delete':
@@ -522,14 +570,73 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
     }
   }
 
-  Future<void> _showFlagDialog(CityReport report) async {
+  Future<void> _showEditOwnReportSheet(CityReport report) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _EditOwnReportSheet(
+        store: widget.store,
+        report: report,
+      ),
+    );
+    if (saved == true && mounted) {
+      _showMessage('Perubahan laporan berhasil disimpan.');
+    }
+  }
+
+  Future<void> _confirmAdminDeleteComment(
+    CityReport report,
+    ReportComment comment,
+  ) async {
+    final adminUser = widget.currentUser;
+    if (adminUser == null || adminUser.role != UserRole.admin) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus komentar ini?'),
+        content: const Text(
+          'Komentar akan diganti menjadi penanda terhapus di forum publik.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-admin-delete-comment'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final ok = widget.store.softDeleteCommentByAdmin(
+      reportId: report.id,
+      commentId: comment.id,
+      adminUser: adminUser,
+    );
+    if (!mounted) return;
+    _showMessage(
+      ok
+          ? 'Komentar berhasil dihapus oleh Admin.'
+          : 'Komentar tidak dapat dihapus saat ini.',
+    );
+  }
+
+  Future<void> _showFlagDialog(
+    CityReport report, {
+    ReportComment? comment,
+  }) async {
     if (_isGuest) return;
+    final isComment = comment != null;
     String reason = 'Spam';
     final selected = await showDialog<String>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Laporkan Konten'),
+          title: Text(isComment ? 'Laporkan Komentar' : 'Laporkan Konten'),
           content: DropdownButtonFormField<String>(
             initialValue: reason,
             decoration: const InputDecoration(labelText: 'Alasan Pelaporan'),
@@ -563,9 +670,13 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
         reason: selected,
         reporterId: widget.currentUser?.id,
         reporterName: widget.currentUser?.name,
+        commentId: comment?.id,
+        contentPreview: comment?.message,
       );
       _showMessage(
-        'Laporan konten "${report.title}" telah dikirim untuk ditinjau.',
+        isComment
+            ? 'Komentar telah dilaporkan untuk ditinjau.'
+            : 'Laporan konten "${report.title}" telah dikirim untuk ditinjau.',
       );
     }
   }
@@ -839,9 +950,15 @@ class _ReportTimeline extends StatelessWidget {
 }
 
 class _CommentTile extends StatelessWidget {
-  const _CommentTile(this.comment);
+  const _CommentTile(
+    this.comment, {
+    this.onFlag,
+    this.onAdminDelete,
+  });
 
   final ReportComment comment;
+  final VoidCallback? onFlag;
+  final VoidCallback? onAdminDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -896,6 +1013,40 @@ class _CommentTile extends StatelessWidget {
                       _dateLabel(comment.createdAt),
                       style: TextStyle(color: c.textMuted, fontSize: 12),
                     ),
+                    if (onAdminDelete != null)
+                      IconButton(
+                        key: ValueKey('admin-delete-comment-${comment.id}'),
+                        tooltip: 'Hapus komentar',
+                        onPressed: onAdminDelete,
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: c.danger,
+                        ),
+                      )
+                    else if (onFlag != null)
+                      IconButton(
+                        key: ValueKey('flag-comment-${comment.id}'),
+                        tooltip: 'Laporkan komentar',
+                        onPressed: onFlag,
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        icon: Icon(
+                          Icons.flag_outlined,
+                          size: 17,
+                          color: c.textMuted,
+                        ),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -911,6 +1062,267 @@ class _CommentTile extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _EditOwnReportSheet extends StatefulWidget {
+  const _EditOwnReportSheet({
+    required this.store,
+    required this.report,
+  });
+
+  final CitizenStore store;
+  final CityReport report;
+
+  @override
+  State<_EditOwnReportSheet> createState() => _EditOwnReportSheetState();
+}
+
+class _EditOwnReportSheetState extends State<_EditOwnReportSheet> {
+  static const List<String> _categories = [
+    'Jalan',
+    'Sampah',
+    'Banjir & Drainase',
+    'Lampu Jalan',
+    'Fasilitas Umum',
+    'Pohon Tumbang',
+  ];
+
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _titleController;
+  late final TextEditingController _addressController;
+  late final TextEditingController _descriptionController;
+  late String _category;
+  late int _severity;
+  bool _saving = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController(text: widget.report.title);
+    _addressController = TextEditingController(text: widget.report.address);
+    _descriptionController =
+        TextEditingController(text: widget.report.description);
+    _category = widget.report.category;
+    _severity = widget.report.severity.clamp(1, 5);
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _addressController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_saving || !(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _saving = true;
+      _errorMessage = null;
+    });
+
+    final result = await widget.store.updateOwnReportAsync(
+      reportId: widget.report.id,
+      title: _titleController.text,
+      description: _descriptionController.text,
+      category: _category,
+      address: _addressController.text,
+      severity: _severity,
+    );
+    if (!mounted) return;
+    if (result.success) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _errorMessage =
+          result.errorMessage ?? 'Gagal menyimpan perubahan laporan.';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    final categoryItems = _categories.contains(_category)
+        ? _categories
+        : [_category, ..._categories];
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Edit Laporan',
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    onPressed:
+                        _saving ? null : () => Navigator.of(context).pop(false),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('edit-report-title-field'),
+                controller: _titleController,
+                enabled: !_saving,
+                maxLength: 120,
+                decoration: const InputDecoration(
+                  labelText: 'Judul Masalah',
+                  counterText: '',
+                ),
+                validator: (v) {
+                  final clean = (v ?? '').trim();
+                  if (clean.length < 5) {
+                    return 'Judul minimal 5 karakter.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('edit-report-category-field'),
+                initialValue: _category,
+                decoration: const InputDecoration(labelText: 'Kategori'),
+                items: categoryItems
+                    .map(
+                      (cat) => DropdownMenuItem(value: cat, child: Text(cat)),
+                    )
+                    .toList(),
+                onChanged: _saving
+                    ? null
+                    : (value) {
+                        if (value != null) setState(() => _category = value);
+                      },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('edit-report-address-field'),
+                controller: _addressController,
+                enabled: !_saving,
+                maxLength: 300,
+                decoration: const InputDecoration(
+                  labelText: 'Alamat / Lokasi',
+                  counterText: '',
+                ),
+                validator: (v) {
+                  final clean = (v ?? '').trim();
+                  if (clean.length < 3) {
+                    return 'Alamat minimal 3 karakter.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('edit-report-description-field'),
+                controller: _descriptionController,
+                enabled: !_saving,
+                minLines: 3,
+                maxLines: 5,
+                maxLength: 2000,
+                decoration: const InputDecoration(
+                  labelText: 'Deskripsi Masalah',
+                  counterText: '',
+                ),
+                validator: (v) {
+                  final clean = (v ?? '').trim();
+                  if (clean.length < 10) {
+                    return 'Deskripsi minimal 10 karakter.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Tingkat Keparahan',
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var level = 1; level <= 5; level++)
+                    ChoiceChip(
+                      label: Text('$level · ${CityReport.severityLabelOf(level)}'),
+                      selected: _severity == level,
+                      onSelected: _saving
+                          ? null
+                          : (_) => setState(() => _severity = level),
+                    ),
+                ],
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _errorMessage!,
+                  style: TextStyle(
+                    color: c.danger,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _saving
+                          ? null
+                          : () => Navigator.of(context).pop(false),
+                      child: const Text('Batal'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      key: const ValueKey('edit-report-save-button'),
+                      onPressed: _saving ? null : _submit,
+                      child: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Simpan'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -18,6 +18,8 @@ class FirestoreRepository {
       _db.collection('reports');
   CollectionReference<Map<String, dynamic>> get _assignmentLogs =>
       _db.collection('assignment_logs');
+  CollectionReference<Map<String, dynamic>> get _flags =>
+      _db.collection('content_flags');
 
   Future<AppUser?> fetchUserProfile(String uid) async {
     final doc = await _users.doc(uid).get();
@@ -33,13 +35,13 @@ class FirestoreRepository {
   }
 
   Future<void> updateUserProfile(AppUser user) async {
-    final cleanPhotoUrl = user.photoUrl?.trim();
+    final sanitizedPhoto = sanitizeAvatarPhoto(user.photoUrl);
     final data = <String, dynamic>{
       'name': user.name,
       'updatedAt': Timestamp.now(),
     };
-    if (cleanPhotoUrl != null && cleanPhotoUrl.isNotEmpty) {
-      data['photoUrl'] = cleanPhotoUrl;
+    if (sanitizedPhoto != null) {
+      data['photoUrl'] = sanitizedPhoto;
     } else {
       data['photoUrl'] = FieldValue.delete();
     }
@@ -122,7 +124,9 @@ class FirestoreRepository {
               report.isAnonymous ? 'Warga Anonim' : report.authorName,
               80,
             ),
-            authorPhotoUrl: report.isAnonymous ? null : report.authorPhotoUrl,
+            authorPhotoUrl: report.isAnonymous
+                ? null
+                : sanitizeAvatarPhoto(report.authorPhotoUrl),
             title: _clampText(report.title, 120),
             description: _clampText(report.description, 2000),
             category: report.category,
@@ -248,6 +252,19 @@ class FirestoreRepository {
     return null;
   }
 
+  static String? sanitizeAvatarPhoto(String? rawPhoto) {
+    final trimmed = rawPhoto?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    if (trimmed.length <= 1000 &&
+        (trimmed.startsWith('https://') || trimmed.startsWith('http://'))) {
+      return trimmed;
+    }
+    if (trimmed.length <= 250000 && _dataImageUriPattern.hasMatch(trimmed)) {
+      return trimmed;
+    }
+    return null;
+  }
+
   static String _clampText(String value, int maxLen) {
     final trimmed = value.trim();
     if (trimmed.length <= maxLen) return trimmed;
@@ -264,7 +281,9 @@ class FirestoreRepository {
       id: docRef.id,
       authorId: report.authorId,
       authorName: _clampText(authorNameClean, 80),
-      authorPhotoUrl: report.isAnonymous ? null : report.authorPhotoUrl,
+      authorPhotoUrl: report.isAnonymous
+          ? null
+          : sanitizeAvatarPhoto(report.authorPhotoUrl),
       title: _clampText(report.title, 120),
       description: _clampText(report.description, 2000),
       category: report.category,
@@ -360,23 +379,30 @@ class FirestoreRepository {
   }) async {
     final reportRef = _reports.doc(report.id);
     final logRef = _assignmentLogs.doc();
+    final sanitizedPhotos = assignment.evidencePhotoPaths
+        .map(sanitizeReportPhoto)
+        .whereType<String>()
+        .toList(growable: false);
+    final sanitizedAssignment = assignment.copyWith(
+      evidencePhotoPaths: sanitizedPhotos,
+    );
     final log = AssignmentLog(
       id: logRef.id,
       reportId: report.id,
       reportTitle: report.title,
       reportAddress: report.address,
-      officerId: assignment.officerId,
-      officerName: assignment.officerName,
-      outcome: assignment.outcome ?? OfficerWorkOutcome.resolved,
-      officerNote: assignment.officerNote,
-      evidencePhotoPaths: assignment.evidencePhotoPaths,
-      assignmentStatus: assignment.status,
-      submittedAt: assignment.submittedAt ?? DateTime.now(),
+      officerId: sanitizedAssignment.officerId,
+      officerName: sanitizedAssignment.officerName,
+      outcome: sanitizedAssignment.outcome ?? OfficerWorkOutcome.resolved,
+      officerNote: sanitizedAssignment.officerNote,
+      evidencePhotoPaths: sanitizedPhotos,
+      assignmentStatus: sanitizedAssignment.status,
+      submittedAt: sanitizedAssignment.submittedAt ?? DateTime.now(),
     );
 
     final batch = _db.batch();
     batch.update(reportRef, {
-      'assignment': assignment.toFirestore(),
+      'assignment': sanitizedAssignment.toFirestore(),
       'updatedAt': Timestamp.now(),
     });
     batch.set(logRef, log.toFirestore());
@@ -439,24 +465,147 @@ class FirestoreRepository {
   Stream<List<AssignmentLog>> watchOfficerLogs(String officerId) {
     return _assignmentLogs
         .where('officerId', isEqualTo: officerId)
-        .orderBy('submittedAt', descending: true)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final logs = snapshot.docs
               .map((doc) => AssignmentLog.fromFirestore(doc.data(), id: doc.id))
-              .toList(),
-        );
+              .toList();
+          logs.sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
+          return logs;
+        });
   }
 
   Stream<List<AssignmentLog>> watchVerifiedLogs() {
     return _assignmentLogs
         .where('assignmentStatus', isEqualTo: AssignmentStatus.verified.name)
-        .orderBy('submittedAt', descending: true)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final logs = snapshot.docs
               .map((doc) => AssignmentLog.fromFirestore(doc.data(), id: doc.id))
-              .toList(),
-        );
+              .toList();
+          logs.sort((a, b) {
+            final aTime = a.verifiedAt ?? a.submittedAt;
+            final bTime = b.verifiedAt ?? b.submittedAt;
+            return bTime.compareTo(aTime);
+          });
+          return logs;
+        });
+  }
+
+  String newFlagId() => _flags.doc().id;
+
+  Future<String> createFlag(ContentFlag flag) async {
+    final docRef = flag.id.isEmpty ? _flags.doc() : _flags.doc(flag.id);
+    final sanitized = ContentFlag(
+      id: docRef.id,
+      reportId: _clampText(flag.reportId, 128),
+      reportTitle: _clampText(
+        flag.reportTitle.trim().isEmpty ? 'Laporan' : flag.reportTitle,
+        150,
+      ),
+      reportCategory: _clampText(
+        flag.reportCategory.trim().isEmpty ? 'Lainnya' : flag.reportCategory,
+        60,
+      ),
+      reason: _clampText(
+        flag.reason.trim().isEmpty ? 'Spam' : flag.reason,
+        120,
+      ),
+      reportedById: _clampText(flag.reportedById, 128),
+      reportedByName: _clampText(
+        flag.reportedByName.trim().isEmpty ? 'Warga Kota' : flag.reportedByName,
+        80,
+      ),
+      createdAt: flag.createdAt,
+      targetType: flag.targetType == 'comment' ? 'comment' : 'report',
+      commentId: flag.commentId == null || flag.commentId!.trim().isEmpty
+          ? null
+          : _clampText(flag.commentId!, 128),
+      contentPreview: _clampText(flag.contentPreview, 500),
+      status: FlagStatus.pending,
+      classification: flag.classification,
+      operatorNote: _clampText(flag.operatorNote, 500),
+    );
+    await docRef.set(sanitized.toFirestore());
+    return docRef.id;
+  }
+
+  Future<void> updateFlagReview({
+    required String flagId,
+    required FlagStatus status,
+    FlagClassification? classification,
+    String? operatorNote,
+    String? reviewedByName,
+    DateTime? reviewedAt,
+  }) async {
+    final cleanNote = operatorNote?.trim();
+    final cleanReviewer = reviewedByName?.trim();
+    final updates = <String, dynamic>{
+      'status': status.name,
+      if (classification != null) 'classification': classification.name,
+      if (cleanNote != null) 'operatorNote': _clampText(cleanNote, 500),
+      if (cleanReviewer != null && cleanReviewer.isNotEmpty)
+        'reviewedByName': _clampText(cleanReviewer, 80),
+      if (reviewedAt != null) 'reviewedAt': Timestamp.fromDate(reviewedAt),
+    };
+    await _flags.doc(flagId).update(updates);
+  }
+
+  Stream<List<ContentFlag>> watchFlags() {
+    return _flags.snapshots().map((snapshot) {
+      final list = snapshot.docs
+          .map((doc) => ContentFlag.fromFirestore(doc.data(), id: doc.id))
+          .toList();
+      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return list;
+    });
+  }
+
+  /// Admin-only moderation: soft-deletes a report with `<telah dihapus admin>`.
+  Future<void> softDeleteReportByAdmin({required String reportId}) async {
+    await _reports.doc(reportId).update({
+      'title': '<telah dihapus admin>',
+      'description': '<telah dihapus admin>',
+      'isDeleted': true,
+      'updatedAt': Timestamp.now(),
+    });
+  }
+
+  /// Admin-only moderation: soft-deletes a comment with `<telah dihapus admin>`.
+  Future<void> softDeleteCommentByAdmin({
+    required String reportId,
+    required String commentId,
+  }) async {
+    await _reports
+        .doc(reportId)
+        .collection('comments')
+        .doc(commentId)
+        .update({
+          'isDeleted': true,
+          'message': '<telah dihapus admin>',
+        });
+  }
+
+  /// Author self-edit on an unassigned `reported` report.
+  Future<void> updateReportByAuthor({
+    required String reportId,
+    required String title,
+    required String description,
+    required String category,
+    required String address,
+    required double latitude,
+    required double longitude,
+    required int severity,
+  }) async {
+    await _reports.doc(reportId).update({
+      'title': _clampText(title, 120),
+      'description': _clampText(description, 2000),
+      'category': category,
+      'address': _clampText(address, 300),
+      'latitude': latitude.clamp(-90.0, 90.0),
+      'longitude': longitude.clamp(-180.0, 180.0),
+      'severity': severity.clamp(1, 5),
+      'updatedAt': Timestamp.now(),
+    });
   }
 }

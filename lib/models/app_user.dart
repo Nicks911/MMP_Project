@@ -114,6 +114,7 @@ class AppUser {
     String? email,
     UserRole? role,
     String? photoUrl,
+    bool clearPhotoUrl = false,
     bool? isSuspended,
     String? suspendedReason,
     int? points,
@@ -124,7 +125,7 @@ class AppUser {
       name: name ?? this.name,
       email: email ?? this.email,
       role: role ?? this.role,
-      photoUrl: photoUrl ?? this.photoUrl,
+      photoUrl: clearPhotoUrl ? null : (photoUrl ?? this.photoUrl),
       isSuspended: isSuspended ?? this.isSuspended,
       suspendedReason: suspendedReason ?? this.suspendedReason,
       points: points ?? this.points,
@@ -138,15 +139,21 @@ class AppUser {
   }) {
     final ts = Timestamp.fromDate(timestamp ?? DateTime.now());
     final cleanPhotoUrl = photoUrl?.trim();
+    final hasValidPhoto = cleanPhotoUrl != null &&
+        cleanPhotoUrl.isNotEmpty &&
+        (((cleanPhotoUrl.startsWith('https://') ||
+                    cleanPhotoUrl.startsWith('http://')) &&
+                cleanPhotoUrl.length <= 1000) ||
+            (cleanPhotoUrl.length <= 250000 &&
+                RegExp(
+                  r'^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$',
+                ).hasMatch(cleanPhotoUrl)));
     return {
       'id': id,
       'name': name,
       'email': email,
       'role': role.name,
-      if (cleanPhotoUrl != null &&
-          (cleanPhotoUrl.startsWith('https://') ||
-              cleanPhotoUrl.startsWith('http://')))
-        'photoUrl': cleanPhotoUrl,
+      if (hasValidPhoto) 'photoUrl': cleanPhotoUrl,
       'isSuspended': isSuspended,
       'suspendedReason': suspendedReason,
       'points': points,
