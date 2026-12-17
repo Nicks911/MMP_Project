@@ -151,7 +151,10 @@ class _CitizenShellState extends State<CitizenShell> {
       builder: (context, _) {
         final unreadCount = _isGuest
             ? 0
-            : widget.store.unreadNotificationCountForRole(widget.user.role);
+            : widget.store.unreadNotificationCountForRole(
+                widget.user.role,
+                userId: widget.user.id,
+              );
 
         return Scaffold(
           appBar: activeTab == 0
@@ -1978,7 +1981,7 @@ class _ProfileTabState extends State<_ProfileTab> {
                         ),
                         title: const Text('Notifikasi'),
                         subtitle: Text(
-                          '${widget.store.unreadNotificationCountForRole(user.role)} belum dibaca',
+                          '${widget.store.unreadNotificationCountForRole(user.role, userId: user.id)} belum dibaca',
                         ),
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: () => Navigator.of(context).push(

@@ -111,6 +111,9 @@ class AppNotification {
     required this.reportId,
     this.isRead = false,
     this.targetRoles,
+    this.targetUserIds,
+    this.readByUserIds = const {},
+    this.isDemoSeed = false,
   });
 
   final String id;
@@ -124,10 +127,38 @@ class AppNotification {
   /// Roles that should see this notification. `null` means visible to all roles.
   final Set<UserRole>? targetRoles;
 
-  bool isVisibleTo(UserRole? role) =>
-      role == null || targetRoles == null || targetRoles!.contains(role);
+  /// Specific user IDs that should see this notification. `null` broadcasts to
+  /// everyone matching [targetRoles].
+  final Set<String>? targetUserIds;
 
-  AppNotification copyWith({bool? isRead}) {
+  /// Per-user read isolation for shared or role-broadcast notifications.
+  final Set<String> readByUserIds;
+
+  /// Marks seeded demo notifications so live Firebase sessions clear them.
+  final bool isDemoSeed;
+
+  bool isVisibleTo(UserRole? role, {String? userId}) {
+    if (role != null && targetRoles != null && !targetRoles!.contains(role)) {
+      return false;
+    }
+    if (userId != null &&
+        userId.isNotEmpty &&
+        targetUserIds != null &&
+        !targetUserIds!.contains(userId)) {
+      return false;
+    }
+    return true;
+  }
+
+  bool isReadBy({String? userId}) {
+    if (isRead) return true;
+    if (userId != null && userId.isNotEmpty) {
+      return readByUserIds.contains(userId);
+    }
+    return false;
+  }
+
+  AppNotification copyWith({bool? isRead, Set<String>? readByUserIds}) {
     return AppNotification(
       id: id,
       title: title,
@@ -137,6 +168,9 @@ class AppNotification {
       reportId: reportId,
       isRead: isRead ?? this.isRead,
       targetRoles: targetRoles,
+      targetUserIds: targetUserIds,
+      readByUserIds: readByUserIds ?? this.readByUserIds,
+      isDemoSeed: isDemoSeed,
     );
   }
 }
@@ -210,19 +244,30 @@ class CitizenStore extends ChangeNotifier {
     return List.unmodifiable(verified);
   }
 
-  List<AppNotification> notificationsForRole(UserRole? role) {
-    if (role == null) return notifications;
+  List<AppNotification> notificationsForRole(
+    UserRole? role, {
+    String? userId,
+  }) {
+    if (role == null && (userId == null || userId.isEmpty)) {
+      return notifications;
+    }
     return List.unmodifiable(
-      _notifications.where((n) => n.isVisibleTo(role)),
+      _notifications.where((n) => n.isVisibleTo(role, userId: userId)),
     );
   }
 
   int get unreadNotificationCount =>
       _notifications.where((n) => !n.isRead).length;
 
-  int unreadNotificationCountForRole(UserRole? role) {
-    if (role == null) return unreadNotificationCount;
-    return _notifications.where((n) => !n.isRead && n.isVisibleTo(role)).length;
+  int unreadNotificationCountForRole(UserRole? role, {String? userId}) {
+    if (role == null && (userId == null || userId.isEmpty)) {
+      return unreadNotificationCount;
+    }
+    return _notifications
+        .where(
+          (n) => !n.isReadBy(userId: userId) && n.isVisibleTo(role, userId: userId),
+        )
+        .length;
   }
 
   void setActiveUserName(String name) {
@@ -241,6 +286,9 @@ class CitizenStore extends ChangeNotifier {
     final pending = List.of(_pendingSyncReports);
 
     if (!_firebaseSession || _repository == null) {
+      for (final report in pending) {
+        _notifyReportSubmitted(report);
+      }
       _pendingSyncReports.clear();
       notifyListeners();
       return pending.length;
@@ -253,6 +301,7 @@ class CitizenStore extends ChangeNotifier {
         await _repository
             .createReport(report)
             .timeout(const Duration(seconds: 15));
+        _notifyReportSubmitted(report);
         syncedCount++;
       } catch (e) {
         debugPrint('syncOfflineReports error: $e');
@@ -321,6 +370,10 @@ class CitizenStore extends ChangeNotifier {
     _firebaseSession =
         !isGuest && firebaseSession && _useFirebase && _repository != null;
 
+    if (_firebaseSession && !wasFirebaseSession) {
+      _notifications.removeWhere((n) => n.isDemoSeed);
+    }
+
     if (_firebaseSession && !_hasAutoSeeded) {
       _hasAutoSeeded = true;
       unawaited(seedDemoDataToFirestore());
@@ -331,6 +384,9 @@ class CitizenStore extends ChangeNotifier {
         _reports
           ..clear()
           ..addAll(demoReports);
+        _notifications
+          ..clear()
+          ..addAll(_buildInitialNotifications());
         _commentsByReport.clear();
         _upvotedReportIds.clear();
         _checkedUpvoteReportIds.clear();
@@ -790,12 +846,24 @@ class CitizenStore extends ChangeNotifier {
     _pushNotification(
       title: 'Penugasan Baru dari Operator',
       body:
-          '${officer.name.trim()} ditugaskan menangani "${report.title}" '
+          'Anda ditugaskan menangani "${report.title}" '
           '(prioritas ${priority.label}).',
       iconType: 'assignment',
       reportId: report.id,
-      targetRoles: const {UserRole.petugas, UserRole.warga},
+      targetRoles: const {UserRole.petugas},
+      targetUserIds: {officer.id},
     );
+    if (report.authorId.isNotEmpty) {
+      _pushNotification(
+        title: 'Laporan Sedang Diproses',
+        body:
+            'Laporan "${report.title}" kini ditangani oleh ${officer.name.trim()}.',
+        iconType: 'assignment',
+        reportId: report.id,
+        targetRoles: const {UserRole.warga},
+        targetUserIds: {report.authorId},
+      );
+    }
     notifyListeners();
 
     if (_firebaseSession && _repository != null) {
@@ -886,14 +954,27 @@ class CitizenStore extends ChangeNotifier {
       );
     }
 
+    if (report.authorId.isNotEmpty) {
+      _pushNotification(
+        title: finalStatus == ReportStatus.done
+            ? 'Laporan Selesai'
+            : 'Status Laporan Diperbarui',
+        body: 'Laporan "${report.title}" kini berstatus ${finalStatus.label}.',
+        iconType: 'verification',
+        reportId: report.id,
+        targetRoles: const {UserRole.warga},
+        targetUserIds: {report.authorId},
+      );
+    }
     _pushNotification(
-      title: finalStatus == ReportStatus.done
-          ? 'Laporan Selesai'
-          : 'Status Laporan Diperbarui',
-      body: 'Laporan "${report.title}" kini berstatus ${finalStatus.label}.',
+      title: 'Hasil Tugas Diverifikasi',
+      body:
+          'Operator memverifikasi tugas "${report.title}" dengan status '
+          '${finalStatus.label}.',
       iconType: 'verification',
       reportId: report.id,
-      targetRoles: const {UserRole.warga, UserRole.petugas},
+      targetRoles: const {UserRole.petugas},
+      targetUserIds: {assignment.officerId},
     );
     _pushNotification(
       title: 'Laporan Terverifikasi',
@@ -987,6 +1068,7 @@ class CitizenStore extends ChangeNotifier {
       iconType: 'revision',
       reportId: report.id,
       targetRoles: const {UserRole.petugas},
+      targetUserIds: {assignment.officerId},
     );
     notifyListeners();
 
@@ -1058,7 +1140,7 @@ class CitizenStore extends ChangeNotifier {
           '${flag.reportedByName}.',
       iconType: 'moderation',
       reportId: report.id,
-      targetRoles: const {UserRole.operator, UserRole.admin},
+      targetRoles: const {UserRole.operator},
     );
     notifyListeners();
     return flag;
@@ -1149,6 +1231,9 @@ class CitizenStore extends ChangeNotifier {
     final flag = _flags[flagIndex];
 
     final reportIndex = _reports.indexWhere((r) => r.id == flag.reportId);
+    final deletedAuthorId = reportIndex != -1
+        ? _reports[reportIndex].authorId
+        : '';
     if (reportIndex != -1) {
       final report = _reports[reportIndex];
       _reports[reportIndex] = report.copyWith(
@@ -1178,6 +1263,18 @@ class CitizenStore extends ChangeNotifier {
       reportId: flag.reportId,
       targetRoles: const {UserRole.operator},
     );
+    if (deletedAuthorId.isNotEmpty) {
+      _pushNotification(
+        title: 'Laporan Dihapus oleh Admin',
+        body:
+            'Laporan "${flag.reportTitle}" dihapus karena melanggar pedoman '
+            'komunitas (${flag.classification.label}).',
+        iconType: 'moderation',
+        reportId: flag.reportId,
+        targetRoles: const {UserRole.warga},
+        targetUserIds: {deletedAuthorId},
+      );
+    }
     notifyListeners();
     return true;
   }
@@ -1201,6 +1298,18 @@ class CitizenStore extends ChangeNotifier {
       isPinned: nextPinned,
       updatedAt: DateTime.now(),
     );
+    if (nextPinned && report.authorId.isNotEmpty) {
+      _pushNotification(
+        title: 'Laporan Anda Disematkan',
+        body:
+            'Admin menyematkan "${report.title}" sebagai laporan prioritas '
+            'di forum.',
+        iconType: 'pin',
+        reportId: report.id,
+        targetRoles: const {UserRole.warga},
+        targetUserIds: {report.authorId},
+      );
+    }
     notifyListeners();
 
     if (_firebaseSession && _repository != null) {
@@ -1291,19 +1400,7 @@ class CitizenStore extends ChangeNotifier {
         if (!_reports.any((r) => r.id == newReport.id)) {
           _reports.insert(0, newReport);
         }
-        _notifications.insert(
-          0,
-          AppNotification(
-            id: 'notif-${newReport.id}',
-            title: 'Laporan Terkirim',
-            body:
-                'Laporan "${newReport.title}" berhasil dikirim dan menunggu peninjauan.',
-            timestamp: now,
-            iconType: 'status',
-            reportId: newReport.id,
-            targetRoles: const {UserRole.warga},
-          ),
-        );
+        _notifyReportSubmitted(newReport);
         _currentDraft = null;
         notifyListeners();
         return ReportSubmitResult(
@@ -1333,6 +1430,7 @@ class CitizenStore extends ChangeNotifier {
     }
 
     _reports.insert(0, newReport);
+    _notifyReportSubmitted(newReport);
     _currentDraft = null;
     notifyListeners();
     return ReportSubmitResult(
@@ -1439,6 +1537,16 @@ class CitizenStore extends ChangeNotifier {
       comments: nextComments,
       commentsCount: report.effectiveCommentsCount + 1,
     );
+    if (report.authorId.isNotEmpty && report.authorId != _activeUserId) {
+      _pushNotification(
+        title: 'Komentar Baru',
+        body: '$authorShort mengomentari laporan "${report.title}"',
+        iconType: 'comment',
+        reportId: report.id,
+        targetRoles: const {UserRole.warga},
+        targetUserIds: {report.authorId},
+      );
+    }
     notifyListeners();
 
     if (_firebaseSession && _repository != null && _activeUserId.isNotEmpty) {
@@ -2308,12 +2416,36 @@ class CitizenStore extends ChangeNotifier {
   }
 
   // Notifications methods
+  void _notifyReportSubmitted(CityReport newReport) {
+    _pushNotification(
+      title: 'Laporan Baru Masuk',
+      body:
+          'Laporan "${newReport.title}" (${newReport.category}) menunggu '
+          'peninjauan dan penugasan.',
+      iconType: 'status',
+      reportId: newReport.id,
+      targetRoles: const {UserRole.operator},
+    );
+    if (newReport.authorId.isNotEmpty) {
+      _pushNotification(
+        title: 'Laporan Terkirim',
+        body:
+            'Laporan "${newReport.title}" berhasil dikirim dan menunggu peninjauan.',
+        iconType: 'status',
+        reportId: newReport.id,
+        targetRoles: const {UserRole.warga},
+        targetUserIds: {newReport.authorId},
+      );
+    }
+  }
+
   void _pushNotification({
     required String title,
     required String body,
     required String iconType,
     required String reportId,
     Set<UserRole>? targetRoles,
+    Set<String>? targetUserIds,
   }) {
     _notifications.insert(
       0,
@@ -2326,27 +2458,51 @@ class CitizenStore extends ChangeNotifier {
         reportId: reportId,
         isRead: false,
         targetRoles: targetRoles,
+        targetUserIds: targetUserIds,
       ),
     );
   }
 
-  void markAllNotificationsAsRead({UserRole? role}) {
+  void markAllNotificationsAsRead({UserRole? role, String? userId}) {
     var changed = false;
+    final hasUserId = userId != null && userId.isNotEmpty;
     for (var i = 0; i < _notifications.length; i++) {
-      if (!_notifications[i].isRead && _notifications[i].isVisibleTo(role)) {
-        _notifications[i] = _notifications[i].copyWith(isRead: true);
+      final n = _notifications[i];
+      if (!n.isReadBy(userId: userId) && n.isVisibleTo(role, userId: userId)) {
+        if (hasUserId) {
+          final isSingleTarget =
+              n.targetUserIds != null && n.targetUserIds!.length == 1;
+          _notifications[i] = n.copyWith(
+            isRead: isSingleTarget ? true : null,
+            readByUserIds: {...n.readByUserIds, userId},
+          );
+        } else {
+          _notifications[i] = n.copyWith(isRead: true);
+        }
         changed = true;
       }
     }
     if (changed) notifyListeners();
   }
 
-  void markNotificationAsRead(String id) {
+  void markNotificationAsRead(String id, {String? userId}) {
     final index = _notifications.indexWhere((n) => n.id == id);
-    if (index != -1 && !_notifications[index].isRead) {
-      _notifications[index] = _notifications[index].copyWith(isRead: true);
-      notifyListeners();
+    if (index == -1) return;
+    final n = _notifications[index];
+    if (n.isReadBy(userId: userId)) return;
+
+    final hasUserId = userId != null && userId.isNotEmpty;
+    if (hasUserId) {
+      final isSingleTarget =
+          n.targetUserIds != null && n.targetUserIds!.length == 1;
+      _notifications[index] = n.copyWith(
+        isRead: isSingleTarget ? true : null,
+        readByUserIds: {...n.readByUserIds, userId},
+      );
+    } else {
+      _notifications[index] = n.copyWith(isRead: true);
     }
+    notifyListeners();
   }
 
   static List<AppNotification> _buildInitialNotifications() {
@@ -2361,6 +2517,7 @@ class CitizenStore extends ChangeNotifier {
         reportId: 'report-9',
         isRead: false,
         targetRoles: const {UserRole.operator},
+        isDemoSeed: true,
       ),
       AppNotification(
         id: 'notif-op-2',
@@ -2372,6 +2529,7 @@ class CitizenStore extends ChangeNotifier {
         reportId: 'report-10',
         isRead: false,
         targetRoles: const {UserRole.operator},
+        isDemoSeed: true,
       ),
       AppNotification(
         id: 'notif-op-3',
@@ -2382,7 +2540,83 @@ class CitizenStore extends ChangeNotifier {
         iconType: 'moderation',
         reportId: 'report-8',
         isRead: false,
-        targetRoles: const {UserRole.operator, UserRole.admin},
+        targetRoles: const {UserRole.operator},
+        isDemoSeed: true,
+      ),
+      AppNotification(
+        id: 'notif-admin-1',
+        title: 'Eskalasi Moderasi dari Operator',
+        body:
+            '"Tumpukan karung puing dibuang di trotoar Braga" diklasifikasi Tidak pantas dan dieskalasi ke Admin.',
+        timestamp: DateTime.now().subtract(const Duration(hours: 6)),
+        iconType: 'moderation',
+        reportId: 'report-15',
+        isRead: false,
+        targetRoles: const {UserRole.admin},
+        isDemoSeed: true,
+      ),
+      AppNotification(
+        id: 'notif-admin-2',
+        title: 'Laporan Terverifikasi',
+        body: 'Operator memverifikasi "Lampu jalan tidak menyala" sebagai Selesai.',
+        timestamp: DateTime.now().subtract(const Duration(days: 1)),
+        iconType: 'verification',
+        reportId: 'report-4',
+        isRead: true,
+        targetRoles: const {UserRole.admin},
+        isDemoSeed: true,
+      ),
+      AppNotification(
+        id: 'notif-ptg-1',
+        title: 'Penugasan Baru dari Operator',
+        body:
+            'Anda ditugaskan menangani "Jalan berlubang di dekat taman" (prioritas Tinggi).',
+        timestamp: DateTime.now().subtract(const Duration(minutes: 45)),
+        iconType: 'assignment',
+        reportId: 'report-1',
+        isRead: false,
+        targetRoles: const {UserRole.petugas},
+        targetUserIds: const {'user-petugas-1'},
+        isDemoSeed: true,
+      ),
+      AppNotification(
+        id: 'notif-ptg-2',
+        title: 'Permintaan Revisi dari Operator',
+        body:
+            'Tugas "Saluran air tersumbat sampah plastik" dikembalikan: Foto bukti terlalu jauh dan gelap.',
+        timestamp: DateTime.now().subtract(const Duration(hours: 1)),
+        iconType: 'revision',
+        reportId: 'report-6',
+        isRead: false,
+        targetRoles: const {UserRole.petugas},
+        targetUserIds: const {'user-petugas-1'},
+        isDemoSeed: true,
+      ),
+      AppNotification(
+        id: 'notif-ptg-3',
+        title: 'Penugasan Aktif Lapangan',
+        body:
+            'Tugas "Penutup manhole jalan amblas dan bergeser" sedang dalam progres lapangan Anda.',
+        timestamp: DateTime.now().subtract(const Duration(hours: 12)),
+        iconType: 'assignment',
+        reportId: 'report-12',
+        isRead: false,
+        targetRoles: const {UserRole.petugas},
+        targetUserIds: const {'user-petugas-2'},
+        isDemoSeed: true,
+      ),
+      AppNotification(
+        id: 'notif-ptg-4',
+        title: 'Penugasan Aktif Lapangan',
+        body:
+            'Anda menerima tugas "Tumpukan karung puing dibuang di trotoar Braga" (prioritas Rendah).',
+        timestamp: DateTime.now().subtract(const Duration(hours: 4)),
+        iconType: 'assignment',
+        reportId: 'report-15',
+        isRead: false,
+        targetRoles: const {UserRole.petugas},
+        targetUserIds: const {'user-petugas-3'},
+        isDemoSeed: true,
       ),
       AppNotification(
         id: 'notif-1',
@@ -2393,16 +2627,21 @@ class CitizenStore extends ChangeNotifier {
         reportId: 'report-1',
         isRead: false,
         targetRoles: const {UserRole.warga},
+        targetUserIds: const {'user-warga-1'},
+        isDemoSeed: true,
       ),
       AppNotification(
         id: 'notif-2',
-        title: 'Status Laporan Diperbarui',
-        body: 'Laporan "Jalan berlubang di dekat taman" kini sedang Diproses oleh Operator.',
+        title: 'Laporan Sedang Diproses',
+        body:
+            'Laporan "Jalan berlubang di dekat taman" kini sedang diproses oleh Dimas Wijaya.',
         timestamp: DateTime.now().subtract(const Duration(minutes: 45)),
         iconType: 'assignment',
         reportId: 'report-1',
         isRead: false,
-        targetRoles: const {UserRole.warga, UserRole.petugas},
+        targetRoles: const {UserRole.warga},
+        targetUserIds: const {'user-warga-1'},
+        isDemoSeed: true,
       ),
       AppNotification(
         id: 'notif-3',
@@ -2412,7 +2651,9 @@ class CitizenStore extends ChangeNotifier {
         iconType: 'verification',
         reportId: 'report-4',
         isRead: true,
-        targetRoles: const {UserRole.warga, UserRole.operator, UserRole.admin},
+        targetRoles: const {UserRole.warga},
+        targetUserIds: const {'user-warga-5'},
+        isDemoSeed: true,
       ),
     ];
   }

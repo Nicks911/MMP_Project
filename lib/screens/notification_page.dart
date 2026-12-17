@@ -5,6 +5,8 @@ import '../models/app_user.dart';
 import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
 import '../widgets/empty_state_view.dart';
+import 'officer_task_detail_page.dart';
+import 'operator_moderation_page.dart';
 import 'report_detail_page.dart';
 
 /// Notification page matching `design.md` Section 6.1 #3:
@@ -29,12 +31,16 @@ class NotificationPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
     final role = currentUser?.role;
+    final userId = currentUser?.id;
 
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        final notifications = store.notificationsForRole(role);
-        final unreadCount = store.unreadNotificationCountForRole(role);
+        final notifications = store.notificationsForRole(role, userId: userId);
+        final unreadCount = store.unreadNotificationCountForRole(
+          role,
+          userId: userId,
+        );
 
         return Scaffold(
           appBar: AppBar(
@@ -43,7 +49,10 @@ class NotificationPage extends StatelessWidget {
               if (unreadCount > 0)
                 TextButton(
                   key: const ValueKey('notifications-mark-all-read'),
-                  onPressed: () => store.markAllNotificationsAsRead(role: role),
+                  onPressed: () => store.markAllNotificationsAsRead(
+                    role: role,
+                    userId: userId,
+                  ),
                   child: const Text('Tandai semua dibaca'),
                 ),
             ],
@@ -62,8 +71,57 @@ class NotificationPage extends StatelessWidget {
                     final item = notifications[index];
                     return _NotificationTile(
                       notification: item,
+                      isUnread: !item.isReadBy(userId: userId),
                       onTap: () {
-                        store.markNotificationAsRead(item.id);
+                        store.markNotificationAsRead(item.id, userId: userId);
+                        final user = currentUser;
+                        final report = store.reportById(item.reportId);
+
+                        if (user != null &&
+                            user.role == UserRole.petugas &&
+                            report != null &&
+                            report.assignment?.officerId == user.id) {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => OfficerTaskDetailPage(
+                                store: store,
+                                reportId: item.reportId,
+                                officer: user,
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+
+                        if (user != null &&
+                            (user.role == UserRole.operator ||
+                                user.role == UserRole.admin) &&
+                            item.iconType == 'moderation') {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => OperatorModerationPage(
+                                store: store,
+                                currentUser: user,
+                                authStore: authStore,
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+
+                        if (report == null ||
+                            (report.isDeleted &&
+                                (user == null || user.role == UserRole.warga))) {
+                          ScaffoldMessenger.of(context)
+                            ..clearSnackBars()
+                            ..showSnackBar(
+                              const SnackBar(
+                                content: Text('Laporan sudah tidak tersedia.'),
+                              ),
+                            );
+                          return;
+                        }
+
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => ReportDetailPage(
@@ -88,16 +146,17 @@ class NotificationPage extends StatelessWidget {
 class _NotificationTile extends StatelessWidget {
   const _NotificationTile({
     required this.notification,
+    required this.isUnread,
     required this.onTap,
   });
 
   final AppNotification notification;
+  final bool isUnread;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
-    final isUnread = !notification.isRead;
 
     return InkWell(
       onTap: onTap,
@@ -174,6 +233,8 @@ class _NotificationTile extends StatelessWidget {
       'revision' => Icons.rate_review_outlined,
       'verification' => Icons.check_circle_outline_rounded,
       'moderation' => Icons.shield_outlined,
+      'status' => Icons.campaign_outlined,
+      'pin' => Icons.push_pin_rounded,
       _ => Icons.notifications_none_rounded,
     };
   }

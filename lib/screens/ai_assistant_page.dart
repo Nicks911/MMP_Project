@@ -154,6 +154,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                   ? _buildEmptyState(c)
                   : _buildChatMessageList(messages, c),
             ),
+            _buildTopicSuggestionsBar(c),
             _buildBottomInputBar(c),
           ],
         );
@@ -193,44 +194,17 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   }
 
   Widget _buildEmptyState(KotaKuColors c) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
-      children: [
-        const EmptyStateView(
+    return const Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(16, 24, 16, 24),
+        child: EmptyStateView(
           icon: Icons.smart_toy_outlined,
           title: 'Tanya Asisten Kota',
           message:
               'Tanyakan seputar panduan pelaporan masalah kota, kategori layanan, '
               'atau alur penanganan laporan.',
         ),
-        const SizedBox(height: 16),
-        Text(
-          'Topik Pertanyaan Cepat',
-          style: TextStyle(
-            color: c.textSecondary,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: _quickPrompts.map((prompt) {
-            return ActionChip(
-              label: Text(prompt),
-              backgroundColor: c.surfaceSubtle,
-              side: BorderSide(color: c.border, width: 1),
-              labelStyle: TextStyle(
-                color: c.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-              ),
-              onPressed: () => _sendMessage(prompt),
-            );
-          }).toList(),
-        ),
-      ],
+      ),
     );
   }
 
@@ -358,37 +332,59 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
 
   Widget _buildTopicSuggestionsBar(KotaKuColors c) {
     return Container(
-      height: 44,
+      key: const ValueKey('assistant-quick-prompts-bar'),
+      width: double.infinity,
       decoration: BoxDecoration(
         color: c.surface,
         border: Border(top: BorderSide(color: c.border, width: 1)),
       ),
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        scrollDirection: Axis.horizontal,
-        itemCount: _quickPrompts.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final prompt = _quickPrompts[index];
-          return ActionChip(
-            label: Text(prompt),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            backgroundColor: c.surfaceSubtle,
-            side: BorderSide(color: c.border, width: 1),
-            labelStyle: TextStyle(
-              color: c.textSecondary,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
+      padding: const EdgeInsets.fromLTRB(0, 8, 0, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Topik Pertanyaan Cepat',
+              style: TextStyle(
+                color: c.textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            onPressed: () => _sendMessage(prompt),
-          );
-        },
+          ),
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < _quickPrompts.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  ActionChip(
+                    label: Text(_quickPrompts[i]),
+                    backgroundColor: c.surfaceSubtle,
+                    side: BorderSide(color: c.border, width: 1),
+                    labelStyle: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    onPressed: () => _sendMessage(_quickPrompts[i]),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildBottomInputBar(KotaKuColors c) {
     return Container(
+      key: const ValueKey('assistant-input-bar'),
       decoration: BoxDecoration(
         color: c.surface,
         border: Border(top: BorderSide(color: c.border, width: 1)),

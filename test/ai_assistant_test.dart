@@ -185,5 +185,46 @@ void main() {
       );
       expect(find.textContaining('*', findRichText: true), findsNothing);
     });
+
+    testWidgets(
+      'quick chat prompts sit directly above chat input bar in embedded and standalone views',
+      (tester) async {
+        for (final showAppBar in [false, true]) {
+          final store = CitizenStore();
+          addTearDown(store.dispose);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildKotaKuTheme(Brightness.light),
+              home: showAppBar
+                  ? AiAssistantPage(store: store, showAppBar: true)
+                  : Scaffold(
+                      body: AiAssistantPage(store: store, showAppBar: false),
+                    ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('Topik Pertanyaan Cepat'), findsOneWidget);
+
+          final quickBar = find.byKey(
+            const ValueKey('assistant-quick-prompts-bar'),
+          );
+          final inputBar = find.byKey(const ValueKey('assistant-input-bar'));
+          expect(quickBar, findsOneWidget);
+          expect(inputBar, findsOneWidget);
+          expect(
+            tester.getBottomLeft(quickBar).dy,
+            lessThanOrEqualTo(tester.getTopLeft(inputBar).dy),
+          );
+
+          await tester.tap(find.text('Cara melaporkan lampu jalan mati'));
+          await tester.pumpAndSettle();
+
+          expect(store.chatHistory.where((m) => m.isUser), hasLength(1));
+          expect(store.chatHistory.length, 2);
+        }
+      },
+    );
   });
 }

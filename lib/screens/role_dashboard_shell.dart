@@ -121,7 +121,10 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
             listenable: widget.reportStore,
             builder: (context, _) {
               final unreadCount = widget.reportStore
-                  .unreadNotificationCountForRole(widget.user.role);
+                  .unreadNotificationCountForRole(
+                    widget.user.role,
+                    userId: widget.user.id,
+                  );
               final pendingFlags = widget.reportStore.pendingFlagsCount;
               return Row(
                 mainAxisSize: MainAxisSize.min,
