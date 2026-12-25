@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../app/design_tokens.dart';
 import '../models/city_report.dart';
+import '../services/kotaku_chat_prompt.dart';
 import '../state/citizen_store.dart';
 import '../widgets/empty_state_view.dart';
 import '../widgets/report_status_style.dart';
@@ -37,6 +40,8 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   double? _selectedRangeMeters;
   double? _userLat;
   double? _userLng;
+  int _lastMessageCount = 0;
+  bool _lastIsChatLoading = false;
 
   static const _keywordOptions = [
     'Jalan',
@@ -67,7 +72,33 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   @override
   void initState() {
     super.initState();
+    _lastMessageCount = widget.store.chatHistory.length;
+    _lastIsChatLoading = widget.store.isChatLoading;
+    widget.store.addListener(_handleStoreChanged);
     _tryLoadUserLocation();
+  }
+
+  @override
+  void didUpdateWidget(covariant AiAssistantPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) {
+      oldWidget.store.removeListener(_handleStoreChanged);
+      _lastMessageCount = widget.store.chatHistory.length;
+      _lastIsChatLoading = widget.store.isChatLoading;
+      widget.store.addListener(_handleStoreChanged);
+    }
+  }
+
+  void _handleStoreChanged() {
+    final messageCount = widget.store.chatHistory.length;
+    final isLoading = widget.store.isChatLoading;
+    final shouldScroll =
+        messageCount > _lastMessageCount || isLoading != _lastIsChatLoading;
+    _lastMessageCount = messageCount;
+    _lastIsChatLoading = isLoading;
+    if (shouldScroll) {
+      _scrollToBottom();
+    }
   }
 
   Future<void> _tryLoadUserLocation() async {
@@ -91,51 +122,61 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
 
   @override
   void dispose() {
+    widget.store.removeListener(_handleStoreChanged);
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   void _sendMessage(String text) {
+    if (widget.store.isChatLoading) return;
     final prompt = text.trim();
-    if (prompt.isEmpty && _selectedKeyword == null && _selectedRangeMeters == null) {
+    if (prompt.isEmpty &&
+        _selectedKeyword == null &&
+        _selectedRangeMeters == null) {
       return;
     }
     _textController.clear();
-    widget.store.sendChatMessage(
-      prompt,
-      keyword: _selectedKeyword,
-      rangeMeters: _selectedRangeMeters,
-      centerLat: _userLat,
-      centerLng: _userLng,
+    unawaited(
+      widget.store.sendChatMessage(
+        prompt,
+        keyword: _selectedKeyword,
+        rangeMeters: _selectedRangeMeters,
+        centerLat: _userLat,
+        centerLng: _userLng,
+      ),
     );
     _scrollToBottom();
   }
 
   void _searchWithFilters() {
+    if (widget.store.isChatLoading) return;
     final prompt = _textController.text.trim();
     _textController.clear();
-    widget.store.sendChatMessage(
-      prompt.isEmpty && _selectedKeyword == null && _selectedRangeMeters == null
-          ? 'Tampilkan laporan terbaru'
-          : prompt,
-      keyword: _selectedKeyword,
-      rangeMeters: _selectedRangeMeters,
-      centerLat: _userLat,
-      centerLng: _userLng,
+    unawaited(
+      widget.store.sendChatMessage(
+        prompt.isEmpty &&
+                _selectedKeyword == null &&
+                _selectedRangeMeters == null
+            ? 'Tampilkan laporan terbaru'
+            : prompt,
+        keyword: _selectedKeyword,
+        rangeMeters: _selectedRangeMeters,
+        centerLat: _userLat,
+        centerLng: _userLng,
+      ),
     );
     _scrollToBottom();
   }
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
-      }
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
     });
   }
 
@@ -147,20 +188,51 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       listenable: widget.store,
       builder: (context, _) {
         final messages = widget.store.chatHistory;
-        final content = Column(
-          children: [
-            Expanded(
-              child: messages.isEmpty
-                  ? _buildEmptyState(c)
-                  : _buildChatMessageList(messages, c),
-            ),
-            _buildTopicSuggestionsBar(c),
-            _buildBottomInputBar(c),
-          ],
-        );
+        final isLoading = widget.store.isChatLoading;
+        final chatNotice = widget.store.chatNotice;
+        final showMessageList = messages.isNotEmpty || isLoading;
+
+        Widget buildBody({required bool includeFilters}) {
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final maxAccessoryHeight = constraints.hasBoundedHeight
+                  ? (constraints.maxHeight * 0.42).clamp(0.0, double.infinity)
+                  : double.infinity;
+              return Column(
+                children: [
+                  Expanded(
+                    child: showMessageList
+                        ? _buildChatMessageList(
+                            messages,
+                            c,
+                            isLoading: isLoading,
+                          )
+                        : _buildEmptyState(c),
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxAccessoryHeight),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (chatNotice != null)
+                            _buildChatNoticeBar(chatNotice, c),
+                          if (includeFilters)
+                            _buildKeywordAndRangeBar(c, isLoading: isLoading),
+                          _buildTopicSuggestionsBar(c, isLoading: isLoading),
+                        ],
+                      ),
+                    ),
+                  ),
+                  _buildBottomInputBar(c, isLoading: isLoading),
+                ],
+              );
+            },
+          );
+        }
 
         if (!widget.showAppBar) {
-          return content;
+          return buildBody(includeFilters: false);
         }
 
         return Scaffold(
@@ -176,18 +248,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                 ),
             ],
           ),
-          body: Column(
-            children: [
-              Expanded(
-                child: messages.isEmpty
-                    ? _buildEmptyState(c)
-                    : _buildChatMessageList(messages, c),
-              ),
-              _buildKeywordAndRangeBar(c),
-              _buildTopicSuggestionsBar(c),
-              _buildBottomInputBar(c),
-            ],
-          ),
+          body: buildBody(includeFilters: true),
         );
       },
     );
@@ -208,12 +269,21 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     );
   }
 
-  Widget _buildChatMessageList(List<ChatMessage> messages, KotaKuColors c) {
+  Widget _buildChatMessageList(
+    List<ChatMessage> messages,
+    KotaKuColors c, {
+    required bool isLoading,
+  }) {
     return ListView.builder(
       controller: _scrollController,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-      itemCount: messages.length,
+      itemCount: messages.length + (isLoading ? 1 : 0),
       itemBuilder: (context, index) {
+        if (index >= messages.length) {
+          return const _TypingIndicatorBubble(
+            key: ValueKey('assistant-loading-bubble'),
+          );
+        }
         final message = messages[index];
         return _ChatBubbleTile(
           message: message,
@@ -223,7 +293,42 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     );
   }
 
-  Widget _buildKeywordAndRangeBar(KotaKuColors c) {
+  Widget _buildChatNoticeBar(String notice, KotaKuColors c) {
+    return Container(
+      key: const ValueKey('assistant-notice-bar'),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: c.warningBg,
+        border: Border(top: BorderSide(color: c.border, width: 1)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(
+        children: [
+          Icon(
+            Icons.info_outline_rounded,
+            size: 16,
+            color: c.warningFg,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              notice,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: c.warningFg,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildKeywordAndRangeBar(KotaKuColors c, {required bool isLoading}) {
     return Container(
       decoration: BoxDecoration(
         color: c.surface,
@@ -234,94 +339,112 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: 32,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: _keywordOptions.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 6),
-              itemBuilder: (context, index) {
-                final kw = _keywordOptions[index];
-                final isSelected = _selectedKeyword == kw;
-                return ChoiceChip(
-                  key: ValueKey('assistant-keyword-$kw'),
-                  label: Text(kw),
-                  selected: isSelected,
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  labelStyle: TextStyle(
-                    color: isSelected ? c.onPrimary : c.textPrimary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var index = 0; index < _keywordOptions.length; index++) ...[
+                  if (index > 0) const SizedBox(width: 6),
+                  ChoiceChip(
+                    key: ValueKey('assistant-keyword-${_keywordOptions[index]}'),
+                    label: Text(_keywordOptions[index]),
+                    selected: _selectedKeyword == _keywordOptions[index],
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    labelStyle: TextStyle(
+                      color: _selectedKeyword == _keywordOptions[index]
+                          ? c.onPrimary
+                          : c.textPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    selectedColor: c.primary,
+                    backgroundColor: c.surfaceSubtle,
+                    side: BorderSide(
+                      color: _selectedKeyword == _keywordOptions[index]
+                          ? c.primary
+                          : c.border,
+                      width: 1,
+                    ),
+                    onSelected: (selected) {
+                      setState(() {
+                        _selectedKeyword =
+                            selected ? _keywordOptions[index] : null;
+                      });
+                    },
                   ),
-                  selectedColor: c.primary,
-                  backgroundColor: c.surfaceSubtle,
-                  side: BorderSide(
-                    color: isSelected ? c.primary : c.border,
-                    width: 1,
-                  ),
-                  onSelected: (selected) {
-                    setState(() {
-                      _selectedKeyword = selected ? kw : null;
-                    });
-                  },
-                );
-              },
+                ],
+              ],
             ),
           ),
           const SizedBox(height: 6),
           Row(
             children: [
               Expanded(
-                child: SizedBox(
-                  height: 32,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _rangeOptions.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 6),
-                    itemBuilder: (context, index) {
-                      final (label, meters) = _rangeOptions[index];
-                      final isSelected = _selectedRangeMeters == meters;
-                      return ChoiceChip(
-                        key: ValueKey('assistant-range-$label'),
-                        label: Text(label),
-                        selected: isSelected,
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        labelStyle: TextStyle(
-                          color: isSelected ? c.primary : c.textSecondary,
-                          fontSize: 12,
-                          fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (var index = 0;
+                          index < _rangeOptions.length;
+                          index++) ...[
+                        if (index > 0) const SizedBox(width: 6),
+                        ChoiceChip(
+                          key: ValueKey(
+                            'assistant-range-${_rangeOptions[index].$1}',
+                          ),
+                          label: Text(_rangeOptions[index].$1),
+                          selected:
+                              _selectedRangeMeters == _rangeOptions[index].$2,
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          labelStyle: TextStyle(
+                            color: _selectedRangeMeters ==
+                                    _rangeOptions[index].$2
+                                ? c.primary
+                                : c.textSecondary,
+                            fontSize: 12,
+                            fontWeight: _selectedRangeMeters ==
+                                    _rangeOptions[index].$2
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                          selectedColor: c.primarySoft,
+                          backgroundColor: c.surfaceSubtle,
+                          side: BorderSide(
+                            color: _selectedRangeMeters ==
+                                    _rangeOptions[index].$2
+                                ? c.primary
+                                : c.border,
+                            width: 1,
+                          ),
+                          onSelected: (_) {
+                            setState(() {
+                              _selectedRangeMeters = _rangeOptions[index].$2;
+                            });
+                          },
                         ),
-                        selectedColor: c.primarySoft,
-                        backgroundColor: c.surfaceSubtle,
-                        side: BorderSide(
-                          color: isSelected ? c.primary : c.border,
-                          width: 1,
-                        ),
-                        onSelected: (_) {
-                          setState(() {
-                            _selectedRangeMeters = meters;
-                          });
-                        },
-                      );
-                    },
+                      ],
+                    ],
                   ),
                 ),
               ),
               const SizedBox(width: 8),
-              SizedBox(
-                height: 32,
-                child: FilledButton.tonalIcon(
-                  key: const ValueKey('assistant-search-reports-button'),
-                  onPressed: _searchWithFilters,
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    visualDensity: VisualDensity.compact,
+              FilledButton.tonalIcon(
+                key: const ValueKey('assistant-search-reports-button'),
+                onPressed: isLoading ? null : _searchWithFilters,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
                   ),
-                  icon: const Icon(Icons.search_rounded, size: 16),
-                  label: const Text('Cari', style: TextStyle(fontSize: 12)),
+                  visualDensity: VisualDensity.compact,
                 ),
+                icon: const Icon(Icons.search_rounded, size: 16),
+                label: const Text('Cari', style: TextStyle(fontSize: 12)),
               ),
             ],
           ),
@@ -330,7 +453,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     );
   }
 
-  Widget _buildTopicSuggestionsBar(KotaKuColors c) {
+  Widget _buildTopicSuggestionsBar(KotaKuColors c, {required bool isLoading}) {
     return Container(
       key: const ValueKey('assistant-quick-prompts-bar'),
       width: double.infinity,
@@ -338,7 +461,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         color: c.surface,
         border: Border(top: BorderSide(color: c.border, width: 1)),
       ),
-      padding: const EdgeInsets.fromLTRB(0, 8, 0, 8),
+      padding: const EdgeInsets.fromLTRB(0, 6, 0, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -347,6 +470,8 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
               'Topik Pertanyaan Cepat',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: c.textSecondary,
                 fontSize: 12,
@@ -364,14 +489,18 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                   if (i > 0) const SizedBox(width: 8),
                   ActionChip(
                     label: Text(_quickPrompts[i]),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     backgroundColor: c.surfaceSubtle,
                     side: BorderSide(color: c.border, width: 1),
                     labelStyle: TextStyle(
-                      color: c.textPrimary,
+                      color: isLoading ? c.textMuted : c.textPrimary,
                       fontSize: 12.5,
                       fontWeight: FontWeight.w500,
                     ),
-                    onPressed: () => _sendMessage(_quickPrompts[i]),
+                    onPressed: isLoading
+                        ? null
+                        : () => _sendMessage(_quickPrompts[i]),
                   ),
                 ],
               ],
@@ -382,14 +511,14 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     );
   }
 
-  Widget _buildBottomInputBar(KotaKuColors c) {
+  Widget _buildBottomInputBar(KotaKuColors c, {required bool isLoading}) {
     return Container(
       key: const ValueKey('assistant-input-bar'),
       decoration: BoxDecoration(
         color: c.surface,
         border: Border(top: BorderSide(color: c.border, width: 1)),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
       child: SafeArea(
         top: false,
         child: Row(
@@ -399,7 +528,26 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                 controller: _textController,
                 textCapitalization: TextCapitalization.sentences,
                 minLines: 1,
-                maxLines: 4,
+                maxLines: 3,
+                maxLength: KotaKuChatPrompt.maxUserPromptLength,
+                buildCounter: (
+                  context, {
+                  required currentLength,
+                  required isFocused,
+                  required maxLength,
+                }) {
+                  if (currentLength <= 400 || maxLength == null) {
+                    return null;
+                  }
+                  return Text(
+                    '$currentLength/$maxLength',
+                    style: TextStyle(
+                      color:
+                          currentLength >= maxLength ? c.danger : c.textMuted,
+                      fontSize: 11,
+                    ),
+                  );
+                },
                 decoration: const InputDecoration(
                   hintText: 'Tanya Asisten Kota...',
                   isDense: true,
@@ -408,7 +556,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                     vertical: 12,
                   ),
                 ),
-                onSubmitted: _sendMessage,
+                onSubmitted: isLoading ? null : _sendMessage,
               ),
             ),
             const SizedBox(width: 8),
@@ -426,7 +574,8 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                     ),
                   ),
                 ),
-                onPressed: () => _sendMessage(_textController.text),
+                onPressed:
+                    isLoading ? null : () => _sendMessage(_textController.text),
                 icon: const Icon(Icons.send_rounded, size: 20),
               ),
             ),
@@ -458,6 +607,76 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     if (confirmed == true) {
       widget.store.clearChatHistory();
     }
+  }
+}
+
+class _TypingIndicatorBubble extends StatelessWidget {
+  const _TypingIndicatorBubble({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = KotaKuColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 16,
+            backgroundColor: c.primarySoft,
+            child: Icon(
+              Icons.smart_toy_outlined,
+              size: 18,
+              color: c.primary,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 12,
+              ),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(KotaKuLayout.radiusCard),
+                  topRight: Radius.circular(KotaKuLayout.radiusCard),
+                  bottomLeft: Radius.circular(2),
+                  bottomRight: Radius.circular(KotaKuLayout.radiusCard),
+                ),
+                border: Border.all(color: c.border, width: 1),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: c.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      'Asisten Kota sedang menyusun jawaban...',
+                      style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: 13.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -649,7 +868,7 @@ class _RelatedReportCard extends StatelessWidget {
                   children: [
                     Text(
                       report.title,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: c.textPrimary,
@@ -657,6 +876,7 @@ class _RelatedReportCard extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
+                    const SizedBox(height: 2),
                     Text(
                       metaParts.join(' • '),
                       maxLines: 1,
@@ -666,12 +886,12 @@ class _RelatedReportCard extends StatelessWidget {
                         fontSize: 11,
                       ),
                     ),
+                    const SizedBox(height: 6),
+                    StatusBadge(status: report.status),
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
-              StatusBadge(status: report.status),
-              const SizedBox(width: 2),
+              const SizedBox(width: 4),
               Icon(Icons.chevron_right_rounded, size: 18, color: c.textMuted),
             ],
           ),

@@ -8,12 +8,22 @@ abstract final class EnvConfig {
       'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   static const String defaultNominatimBaseUrl =
       'https://nominatim.openstreetmap.org';
+  static const String defaultGeminiModel = 'gemini-3.5-flash-lite';
+  static const String defaultGeminiBaseUrl =
+      'https://generativelanguage.googleapis.com/v1beta/interactions';
 
-  /// Loads environment config from bundled assets (`.env.example` or `.env`).
-  /// Safe to call multiple times and degrades gracefully.
-  static Future<void> load({String fileName = '.env.example'}) async {
+  /// Loads environment config from `.env` (with `.env.example` as fallback
+  /// defaults). Safe to call multiple times and degrades gracefully when `.env`
+  /// is absent (e.g. in CI or unit tests).
+  static Future<void> load({String fileName = '.env'}) async {
     try {
-      await dotenv.load(fileName: fileName, isOptional: true);
+      final overrides =
+          fileName == '.env.example' ? const <String>[] : <String>[fileName];
+      await dotenv.load(
+        fileName: '.env.example',
+        overrideWithFiles: overrides,
+        isOptional: true,
+      );
     } catch (error) {
       debugPrint('EnvConfig: gagal memuat $fileName ($error)');
     }
@@ -46,6 +56,18 @@ abstract final class EnvConfig {
   static String get geminiApiKey => _read(
         'GEMINI_API_KEY',
         dartDefine: const String.fromEnvironment('GEMINI_API_KEY'),
+      );
+
+  static String get geminiModel => _read(
+        'GEMINI_MODEL',
+        dartDefine: const String.fromEnvironment('GEMINI_MODEL'),
+        fallback: defaultGeminiModel,
+      );
+
+  static String get geminiBaseUrl => _read(
+        'GEMINI_API_BASE_URL',
+        dartDefine: const String.fromEnvironment('GEMINI_API_BASE_URL'),
+        fallback: defaultGeminiBaseUrl,
       );
 
   static String get cloudinaryCloudName => _read(

@@ -1,9 +1,86 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mmp_project/app/design_tokens.dart';
+import 'package:mmp_project/models/app_user.dart';
+import 'package:mmp_project/models/city_report.dart';
 import 'package:mmp_project/screens/ai_assistant_page.dart';
+import 'package:mmp_project/services/gemini_chat_service.dart';
+import 'package:mmp_project/services/kotaku_chat_prompt.dart';
 import 'package:mmp_project/state/citizen_store.dart';
+
+class _CapturedCall {
+  const _CapturedCall({
+    required this.userPrompt,
+    required this.relatedReports,
+    required this.reportDistancesMeters,
+    required this.isFallbackNewest,
+    this.previousInteractionId,
+    this.activeKeyword,
+    this.rangeMeters,
+  });
+
+  final String userPrompt;
+  final List<CityReport> relatedReports;
+  final Map<String, double> reportDistancesMeters;
+  final bool isFallbackNewest;
+  final String? previousInteractionId;
+  final String? activeKeyword;
+  final double? rangeMeters;
+}
+
+class _FakeGeminiChatService implements GeminiChatService {
+  _FakeGeminiChatService({
+    this.configured = true,
+    required this.handler,
+  });
+
+  final bool configured;
+  final Future<GeminiChatReply> Function(_CapturedCall call) handler;
+  final List<_CapturedCall> calls = [];
+  bool disposed = false;
+
+  @override
+  Duration get timeout => const Duration(seconds: 20);
+
+  @override
+  bool get isConfigured => configured;
+
+  @override
+  String get model => 'gemini-helium';
+
+  @override
+  Future<GeminiChatReply> sendMessage({
+    required String userPrompt,
+    required List<CityReport> relatedReports,
+    Map<String, double> reportDistancesMeters = const {},
+    String? activeUserName,
+    String? previousInteractionId,
+    String? activeKeyword,
+    double? rangeMeters,
+    bool usedOutOfRangeFallback = false,
+    bool isFallbackNewest = false,
+  }) {
+    final call = _CapturedCall(
+      userPrompt: userPrompt,
+      relatedReports: relatedReports,
+      reportDistancesMeters: reportDistancesMeters,
+      isFallbackNewest: isFallbackNewest,
+      previousInteractionId: previousInteractionId,
+      activeKeyword: activeKeyword,
+      rangeMeters: rangeMeters,
+    );
+    calls.add(call);
+    return handler(call);
+  }
+
+  @override
+  void dispose() {
+    disposed = true;
+  }
+}
 
 void main() {
   group('CitizenStore AI keyword & range search', () {
@@ -224,6 +301,392 @@ void main() {
           expect(store.chatHistory.where((m) => m.isUser), hasLength(1));
           expect(store.chatHistory.length, 2);
         }
+      },
+    );
+  });
+
+  group('CitizenStore Gemini async chat & guardrails', () {
+    test(
+      'chains previousInteractionId across turns and resets on clearChatHistory and user switch',
+      () async {
+        var turn = 0;
+        final fakeService = _FakeGeminiChatService(
+          handler: (call) async {
+            turn++;
+            return GeminiChatReply(
+              text: 'Balasan AI ke-$turn untuk **KotaKu Lapor**.',
+              interactionId: 'interaction-$turn',
+            );
+          },
+        );
+        final store = CitizenStore(geminiChatService: fakeService);
+
+        expect(store.isAiChatConfigured, isTrue);
+
+        await store.sendChatMessage('Ada banjir di Braga?');
+        expect(fakeService.calls, hasLength(1));
+        expect(fakeService.calls[0].previousInteractionId, isNull);
+        expect(store.chatHistory.last.isUser, isFalse);
+        expect(
+          store.chatHistory.last.text,
+          'Balasan AI ke-1 untuk **KotaKu Lapor**.',
+        );
+        expect(store.chatHistory.last.relatedReportIds, contains('report-6'));
+        expect(store.chatNotice, isNull);
+
+        await store.sendChatMessage('Statusnya apa?');
+        expect(fakeService.calls, hasLength(2));
+        expect(fakeService.calls[1].previousInteractionId, 'interaction-1');
+        expect(
+          store.chatHistory.last.text,
+          'Balasan AI ke-2 untuk **KotaKu Lapor**.',
+        );
+
+        store.clearChatHistory();
+        expect(store.chatHistory, isEmpty);
+        expect(store.chatNotice, isNull);
+
+        await store.sendChatMessage('Cara lapor lampu mati?');
+        expect(fakeService.calls, hasLength(3));
+        expect(fakeService.calls[2].previousInteractionId, isNull);
+
+        // Switching user resets previousInteractionId as well
+        store.syncSession(
+          userId: 'user-warga-2',
+          userName: 'Agus Setiawan',
+          firebaseSession: false,
+          userRole: UserRole.warga,
+        );
+        await store.sendChatMessage('Cara lapor jalan berlubang?');
+        expect(fakeService.calls, hasLength(4));
+        expect(fakeService.calls[3].previousInteractionId, isNull);
+
+        // Injected mock must not be disposed by CitizenStore.dispose()
+        store.dispose();
+        expect(fakeService.disposed, isFalse);
+      },
+    );
+
+    test(
+      'falls back to local response with jargon-free chatNotice on rateLimited, network, and timeout',
+      () async {
+        final scenarios = <(GeminiChatErrorType, String)>[
+          (
+            GeminiChatErrorType.rateLimited,
+            'Layanan asisten sedang padat, menampilkan panduan cepat lokal.',
+          ),
+          (
+            GeminiChatErrorType.network,
+            'Koneksi terganggu, menampilkan panduan cepat lokal.',
+          ),
+          (
+            GeminiChatErrorType.timeout,
+            'Koneksi terganggu, menampilkan panduan cepat lokal.',
+          ),
+        ];
+
+        for (final (errorType, expectedNotice) in scenarios) {
+          final fakeService = _FakeGeminiChatService(
+            handler: (_) async => GeminiChatReply(
+              text: '',
+              isSuccess: false,
+              errorType: errorType,
+              fallbackReason: 'error',
+            ),
+          );
+          final store = CitizenStore(geminiChatService: fakeService);
+
+          await store.sendChatMessage('Cara melaporkan jalan berlubang?');
+
+          expect(store.isChatLoading, isFalse);
+          expect(store.chatNotice, expectedNotice);
+          expect(store.chatNotice, isNot(contains('Gemini')));
+          expect(store.chatNotice, isNot(contains('API')));
+          expect(store.chatNotice, isNot(contains('Firestore')));
+          expect(store.chatHistory, hasLength(2));
+          expect(
+            store.chatHistory.last.text,
+            contains('Untuk melaporkan kerusakan **Jalan atau Trotoar**'),
+          );
+
+          store.dispose();
+        }
+      },
+    );
+
+    test(
+      'blocks prompts longer than 500 chars locally without calling GeminiChatService',
+      () async {
+        final fakeService = _FakeGeminiChatService(
+          handler: (_) async => const GeminiChatReply(text: 'Tidak terpanggil'),
+        );
+        final store = CitizenStore(geminiChatService: fakeService);
+        addTearDown(store.dispose);
+
+        final overLimit = 'a' * (KotaKuChatPrompt.maxUserPromptLength + 1);
+        store.sendChatMessage(overLimit);
+
+        expect(fakeService.calls, isEmpty);
+        expect(store.isChatLoading, isFalse);
+        expect(store.chatHistory, hasLength(2));
+        expect(store.chatHistory.last.isUser, isFalse);
+        expect(store.chatHistory.last.text, contains('500'));
+      },
+    );
+
+    test(
+      'ignores stale in-flight Gemini reply when clearChatHistory is called while loading',
+      () async {
+        final completer = Completer<GeminiChatReply>();
+        final fakeService = _FakeGeminiChatService(
+          handler: (_) => completer.future,
+        );
+        final store = CitizenStore(geminiChatService: fakeService);
+        addTearDown(store.dispose);
+
+        final future = store.sendChatMessage('Apakah ada banjir di Braga?');
+        expect(store.isChatLoading, isTrue);
+        expect(store.chatHistory, hasLength(1));
+
+        store.clearChatHistory();
+        expect(store.isChatLoading, isFalse);
+        expect(store.chatHistory, isEmpty);
+
+        completer.complete(
+          const GeminiChatReply(
+            text: 'Balasan terlambat',
+            interactionId: 'stale-id',
+          ),
+        );
+        await future;
+
+        expect(store.isChatLoading, isFalse);
+        expect(store.chatHistory, isEmpty);
+
+        // Next turn after clearing starts fresh without stale interactionId
+        final nextCompleter = Completer<GeminiChatReply>();
+        final fakeService2 = _FakeGeminiChatService(
+          handler: (call) => nextCompleter.future,
+        );
+        final store2 = CitizenStore(geminiChatService: fakeService2);
+        addTearDown(store2.dispose);
+        final future2 = store2.sendChatMessage('Cara lapor?');
+        nextCompleter.complete(
+          const GeminiChatReply(text: 'Panduan baru.', interactionId: 'fresh-1'),
+        );
+        await future2;
+        expect(fakeService2.calls.single.previousInteractionId, isNull);
+        expect(store2.chatHistory.last.text, 'Panduan baru.');
+      },
+    );
+  });
+
+  group('AiAssistantPage async loading, fallback notice, and layout guards', () {
+    testWidgets(
+      'shows loading bubble, prevents duplicate sends while loading, then shows reply',
+      (tester) async {
+        final completer = Completer<GeminiChatReply>();
+        final fakeService = _FakeGeminiChatService(
+          handler: (_) => completer.future,
+        );
+        final store = CitizenStore(geminiChatService: fakeService);
+        addTearDown(store.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildKotaKuTheme(Brightness.light),
+            home: AiAssistantPage(store: store),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final textField = tester.widget<TextField>(find.byType(TextField));
+        expect(textField.maxLength, KotaKuChatPrompt.maxUserPromptLength);
+
+        await tester.enterText(find.byType(TextField), 'Bagaimana alur laporan?');
+        await tester.tap(find.byTooltip('Kirim pesan'));
+        await tester.pump();
+
+        expect(store.isChatLoading, isTrue);
+        expect(
+          find.byKey(const ValueKey('assistant-loading-bubble')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Asisten Kota sedang menyusun jawaban...'),
+          findsOneWidget,
+        );
+
+        // Send button, search button, and quick chips ignore taps while loading
+        final sendBtn = tester.widget<IconButton>(
+          find.ancestor(
+            of: find.byIcon(Icons.send_rounded),
+            matching: find.byType(IconButton),
+          ),
+        );
+        expect(sendBtn.onPressed, isNull);
+        final searchBtn = tester.widget<FilledButton>(
+          find.byKey(const ValueKey('assistant-search-reports-button')),
+        );
+        expect(searchBtn.onPressed, isNull);
+        await tester.tap(find.text('Kategori masalah apa saja?'));
+        await tester.pump();
+        expect(fakeService.calls, hasLength(1));
+
+        completer.complete(
+          const GeminiChatReply(
+            text: 'Berikut ringkasan alur penanganan laporan di **KotaKu Lapor**.',
+            interactionId: 'int-ui-1',
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(store.isChatLoading, isFalse);
+        expect(
+          find.byKey(const ValueKey('assistant-loading-bubble')),
+          findsNothing,
+        );
+        expect(
+          find.textContaining('Berikut ringkasan alur penanganan laporan', findRichText: true),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'displays compact notice bar on fallback and stays overflow-free at 320dp and 2.0x text scale',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final fakeService = _FakeGeminiChatService(
+          handler: (_) async => const GeminiChatReply(
+            text: '',
+            isSuccess: false,
+            errorType: GeminiChatErrorType.rateLimited,
+          ),
+        );
+        final store = CitizenStore(geminiChatService: fakeService);
+        addTearDown(store.dispose);
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 640),
+              textScaler: TextScaler.linear(2.0),
+            ),
+            child: MaterialApp(
+              theme: buildKotaKuTheme(Brightness.light),
+              home: AiAssistantPage(store: store),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.enterText(
+          find.byType(TextField),
+          'Cara melaporkan lampu jalan mati?',
+        );
+        await tester.tap(find.byTooltip('Kirim pesan'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const ValueKey('assistant-notice-bar')), findsOneWidget);
+        expect(
+          find.text(
+            'Layanan asisten sedang padat, menampilkan panduan cepat lokal.',
+          ),
+          findsOneWidget,
+        );
+
+        // Entering > 400 chars shows compact counter without overflow
+        await tester.enterText(find.byType(TextField), 'x' * 420);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('420/500'), findsOneWidget);
+      },
+    );
+
+    test(
+      'falls back synchronously when service is not configured or store is offline',
+      () {
+        final unconfiguredService = _FakeGeminiChatService(
+          configured: false,
+          handler: (_) async => const GeminiChatReply(text: 'Should not run'),
+        );
+        final unconfiguredStore = CitizenStore(
+          geminiChatService: unconfiguredService,
+        );
+        addTearDown(unconfiguredStore.dispose);
+
+        unconfiguredStore.sendChatMessage('Cara melaporkan lampu jalan mati?');
+        expect(unconfiguredService.calls, isEmpty);
+        expect(unconfiguredStore.isAiChatConfigured, isFalse);
+        expect(unconfiguredStore.chatNotice, isNull);
+        expect(unconfiguredStore.chatHistory, hasLength(2));
+
+        final configuredService = _FakeGeminiChatService(
+          configured: true,
+          handler: (_) async => const GeminiChatReply(text: 'Should not run'),
+        );
+        final offlineStore = CitizenStore(geminiChatService: configuredService);
+        addTearDown(offlineStore.dispose);
+
+        offlineStore.toggleOfflineMode();
+        offlineStore.sendChatMessage('Cara melaporkan lampu jalan mati?');
+        expect(configuredService.calls, isEmpty);
+        expect(
+          offlineStore.chatNotice,
+          'Koneksi terganggu, menampilkan panduan cepat lokal.',
+        );
+        expect(offlineStore.chatHistory, hasLength(2));
+      },
+    );
+
+    test(
+      'omits unrelated fallback reports on remote Gemini path unless explicit keyword or range filter is set',
+      () async {
+        final fakeService = _FakeGeminiChatService(
+          handler: (_) async => const GeminiChatReply(
+            text: 'Silakan hubungi 112 atau ajukan topik seputar KotaKu Lapor.',
+            interactionId: 'guard-1',
+          ),
+        );
+        final store = CitizenStore(geminiChatService: fakeService);
+        addTearDown(store.dispose);
+
+        // Unmatched off-topic / emergency prompt without explicit filter
+        await store.sendChatMessage(
+          'Buatkan kode Python sorting dan resep nasi goreng',
+        );
+        expect(fakeService.calls, hasLength(1));
+        expect(fakeService.calls.last.relatedReports, isEmpty);
+        expect(fakeService.calls.last.reportDistancesMeters, isEmpty);
+        expect(fakeService.calls.last.isFallbackNewest, isFalse);
+        expect(store.chatHistory.last.relatedReportIds, isEmpty);
+        expect(store.chatHistory.last.reportDistancesMeters, isEmpty);
+
+        await store.sendChatMessage(
+          'Ada kabel listrik putus terbakar dekat rumah saya!',
+        );
+        expect(fakeService.calls, hasLength(2));
+        expect(fakeService.calls.last.relatedReports, isEmpty);
+        expect(fakeService.calls.last.isFallbackNewest, isFalse);
+        expect(store.chatHistory.last.relatedReportIds, isEmpty);
+
+        // Unmatched query WITH explicit keyword/range filter still passes fallback report
+        await store.sendChatMessage(
+          'heliport',
+          keyword: 'heliport',
+          rangeMeters: 500,
+        );
+        expect(fakeService.calls, hasLength(3));
+        expect(fakeService.calls.last.relatedReports, isNotEmpty);
+        expect(fakeService.calls.last.isFallbackNewest, isTrue);
+        expect(store.chatHistory.last.relatedReportIds, isNotEmpty);
       },
     );
   });

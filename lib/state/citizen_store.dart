@@ -4,11 +4,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../config/env_config.dart';
 import '../data/demo_accounts.dart';
 import '../data/demo_reports.dart';
 import '../models/app_user.dart';
 import '../models/city_report.dart';
 import '../services/firestore_repository.dart';
+import '../services/gemini_chat_service.dart';
+import '../services/kotaku_chat_prompt.dart';
 import '../services/local_preferences_service.dart';
 
 export '../models/report_draft.dart' show ReportDraft;
@@ -154,18 +157,22 @@ class CitizenStore extends ChangeNotifier {
     bool useFirebase = false,
     FirestoreRepository? repository,
     LocalPreferencesService? localPreferences,
+    GeminiChatService? geminiChatService,
   }) : _reports = List.of(demoReports),
        _notifications = _buildInitialNotifications(),
        _flags = _buildInitialFlags(),
        _assignmentLogs = _buildInitialAssignmentLogs(demoReports),
        _useFirebase = useFirebase,
        _repository = useFirebase ? (repository ?? FirestoreRepository()) : null,
-       _localPrefs = localPreferences ?? LocalPreferencesService();
+       _localPrefs = localPreferences ?? LocalPreferencesService(),
+       _injectedGeminiChatService = geminiChatService;
 
   final List<CityReport> _reports;
   final bool _useFirebase;
   final FirestoreRepository? _repository;
   final LocalPreferencesService _localPrefs;
+  final GeminiChatService? _injectedGeminiChatService;
+  GeminiChatService? _ownedGeminiChatService;
   final Map<String, List<ReportComment>> _commentsByReport = {};
   final Set<String> _upvotedReportIds = {};
   final Set<String> _checkedUpvoteReportIds = {};
@@ -180,6 +187,10 @@ class CitizenStore extends ChangeNotifier {
   bool _firebaseSession = false;
   bool _hasAutoSeeded = false;
   bool _disposed = false;
+  bool _isChatLoading = false;
+  String? _chatNotice;
+  String? _lastChatInteractionId;
+  int _chatSessionGeneration = 0;
   StreamSubscription<List<CityReport>>? _reportsSub;
   StreamSubscription<List<ContentFlag>>? _flagsSub;
   StreamSubscription<List<AssignmentLog>>? _logsSub;
@@ -199,6 +210,12 @@ class CitizenStore extends ChangeNotifier {
   bool get isGuest => _isGuest;
   bool get isFirebaseSession => _firebaseSession;
   bool get isOffline => _isOffline;
+  bool get isChatLoading => _isChatLoading;
+  String? get chatNotice => _chatNotice;
+  bool get isAiChatConfigured =>
+      _injectedGeminiChatService?.isConfigured ??
+      _ownedGeminiChatService?.isConfigured ??
+      EnvConfig.isGeminiConfigured;
   int get pendingSyncCount => _pendingSyncReports.length;
   ReportDraft? get currentDraft => _currentDraft;
   List<ChatMessage> get chatHistory => List.unmodifiable(_chatHistory);
@@ -390,11 +407,17 @@ class CitizenStore extends ChangeNotifier {
     UserRole? userRole,
     bool isGuest = false,
   }) {
-    final sessionChanged =
-        _firebaseSession != firebaseSession ||
+    final userSwitched =
         _activeUserId != userId ||
         _activeUserRole != userRole ||
         _isGuest != isGuest;
+    final sessionChanged = _firebaseSession != firebaseSession || userSwitched;
+    if (userSwitched) {
+      _chatSessionGeneration++;
+      _lastChatInteractionId = null;
+      _chatNotice = null;
+      _isChatLoading = false;
+    }
     _activeUserId = userId;
     _activeUserName = userName;
     _activeUserPhotoUrl = userPhotoUrl;
@@ -2167,41 +2190,188 @@ class CitizenStore extends ChangeNotifier {
     'latest', 'meter', 'kilometer', 'km', 'm', 'semua', 'area', 'wilayah',
   };
 
+  GeminiChatService? _resolveGeminiChatService() {
+    if (_injectedGeminiChatService != null) {
+      return _injectedGeminiChatService;
+    }
+    if (!EnvConfig.isGeminiConfigured) {
+      return null;
+    }
+    return _ownedGeminiChatService ??= GeminiChatService();
+  }
+
   // AI Assistant Chat methods
-  void sendChatMessage(
+  Future<void> sendChatMessage(
     String prompt, {
     String? keyword,
     double? rangeMeters,
     double? centerLat,
     double? centerLng,
-  }) {
+  }) async {
+    if (_disposed || _isChatLoading) return;
+
     final trimmedPrompt = prompt.trim();
-    if (trimmedPrompt.isEmpty && (keyword == null || keyword.trim().isEmpty)) {
+    final trimmedKeyword = keyword?.trim();
+    final hasKeyword = trimmedKeyword != null && trimmedKeyword.isNotEmpty;
+    if (trimmedPrompt.isEmpty && !hasKeyword) {
       return;
     }
 
     final displayPrompt = trimmedPrompt.isNotEmpty
         ? trimmedPrompt
-        : 'Cari laporan "${keyword!.trim()}"'
+        : 'Cari laporan "$trimmedKeyword"'
               '${rangeMeters != null ? ' dalam radius ${_formatDistance(rangeMeters)}' : ''}';
 
+    final now = DateTime.now();
     final userMsg = ChatMessage(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: now.microsecondsSinceEpoch.toString(),
       text: displayPrompt,
       isUser: true,
-      timestamp: DateTime.now(),
+      timestamp: now,
     );
+
+    final guardrailReply = trimmedPrompt.isNotEmpty
+        ? KotaKuChatPrompt.validateUserInput(displayPrompt)
+        : null;
+    if (guardrailReply != null) {
+      _chatNotice = null;
+      _chatHistory.add(userMsg);
+      _chatHistory.add(
+        ChatMessage(
+          id: (DateTime.now().microsecondsSinceEpoch + 1).toString(),
+          text: guardrailReply,
+          isUser: false,
+          timestamp: DateTime.now(),
+        ),
+      );
+      notifyListeners();
+      return;
+    }
+
     _chatHistory.add(userMsg);
-    notifyListeners();
 
     final searchResult = searchReportsForPrompt(
       displayPrompt,
-      keyword: keyword,
+      keyword: trimmedKeyword,
       rangeMeters: rangeMeters,
       centerLat: centerLat,
       centerLng: centerLng,
     );
 
+    final effectiveService = _resolveGeminiChatService();
+    final canCallRemote =
+        !_isOffline &&
+        effectiveService != null &&
+        effectiveService.isConfigured;
+
+    if (!canCallRemote) {
+      _chatNotice = (_isOffline && (effectiveService?.isConfigured ?? false))
+          ? 'Koneksi terganggu, menampilkan panduan cepat lokal.'
+          : null;
+      _chatHistory.add(
+        _buildLocalAssistantMessage(
+          displayPrompt: displayPrompt,
+          searchResult: searchResult,
+        ),
+      );
+      notifyListeners();
+      return;
+    }
+
+    final generation = _chatSessionGeneration;
+    _isChatLoading = true;
+    _chatNotice = null;
+    notifyListeners();
+
+    try {
+      final includeRelatedReports =
+          !searchResult.isFallbackNewest || hasKeyword || rangeMeters != null;
+      final remoteReports =
+          includeRelatedReports ? searchResult.reports : const <CityReport>[];
+      final remoteDistances = includeRelatedReports
+          ? searchResult.distancesMeters
+          : const <String, double>{};
+      final remoteIsFallbackNewest =
+          includeRelatedReports && searchResult.isFallbackNewest;
+      final activeKeyword = hasKeyword
+          ? trimmedKeyword
+          : (searchResult.pickedKeywords.isNotEmpty
+              ? searchResult.pickedKeywords.join(', ')
+              : null);
+      final reply = await effectiveService.sendMessage(
+        userPrompt: displayPrompt,
+        relatedReports: remoteReports,
+        reportDistancesMeters: remoteDistances,
+        activeUserName: _activeUserName,
+        previousInteractionId: _lastChatInteractionId,
+        activeKeyword: activeKeyword,
+        rangeMeters: searchResult.rangeMeters,
+        usedOutOfRangeFallback: searchResult.usedOutOfRangeFallback,
+        isFallbackNewest: remoteIsFallbackNewest,
+      );
+
+      if (_disposed || generation != _chatSessionGeneration) {
+        return;
+      }
+
+      if (reply.isSuccess) {
+        final sanitized = KotaKuChatPrompt.sanitizeReply(reply.text).trim();
+        if (sanitized.isNotEmpty) {
+          _lastChatInteractionId = reply.interactionId;
+          _chatHistory.add(
+            ChatMessage(
+              id: (DateTime.now().microsecondsSinceEpoch + 1).toString(),
+              text: sanitized,
+              isUser: false,
+              timestamp: DateTime.now(),
+              relatedReportIds: remoteReports.map((r) => r.id).toList(),
+              reportDistancesMeters: remoteDistances,
+            ),
+          );
+          return;
+        }
+        _chatNotice = _chatFallbackNoticeFor(
+          GeminiChatErrorType.invalidResponse,
+        );
+        _chatHistory.add(
+          _buildLocalAssistantMessage(
+            displayPrompt: displayPrompt,
+            searchResult: searchResult,
+          ),
+        );
+        return;
+      }
+
+      _chatNotice = _chatFallbackNoticeFor(reply.errorType);
+      _chatHistory.add(
+        _buildLocalAssistantMessage(
+          displayPrompt: displayPrompt,
+          searchResult: searchResult,
+        ),
+      );
+    } catch (_) {
+      if (_disposed || generation != _chatSessionGeneration) {
+        return;
+      }
+      _chatNotice = _chatFallbackNoticeFor(GeminiChatErrorType.unknown);
+      _chatHistory.add(
+        _buildLocalAssistantMessage(
+          displayPrompt: displayPrompt,
+          searchResult: searchResult,
+        ),
+      );
+    } finally {
+      if (!_disposed && generation == _chatSessionGeneration) {
+        _isChatLoading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  ChatMessage _buildLocalAssistantMessage({
+    required String displayPrompt,
+    required ReportSearchMatch searchResult,
+  }) {
     var aiReplyText = _generateAiResponse(
       displayPrompt,
       pickedKeywords: searchResult.pickedKeywords,
@@ -2230,13 +2400,11 @@ class CitizenStore extends ChangeNotifier {
 
       if (searchResult.usedOutOfRangeFallback) {
         aiReplyText +=
-            '\n\n📌 **Laporan terbaru yang cocok di luar radius ($kwLabel):**';
+            '\n\n**Laporan terbaru yang cocok di luar radius ($kwLabel):**';
       } else if (searchResult.isFallbackNewest) {
-        aiReplyText +=
-            '\n\n📌 **Laporan terbaru saat ini:**';
+        aiReplyText += '\n\n**Laporan terbaru saat ini:**';
       } else {
-        aiReplyText +=
-            '\n\n📌 **Laporan Terkait ($kwLabel$rangeLabel):**';
+        aiReplyText += '\n\n**Laporan Terkait ($kwLabel$rangeLabel):**';
       }
 
       for (final r in searchResult.reports) {
@@ -2247,7 +2415,7 @@ class CitizenStore extends ChangeNotifier {
       }
     }
 
-    final aiMsg = ChatMessage(
+    return ChatMessage(
       id: (DateTime.now().microsecondsSinceEpoch + 1).toString(),
       text: aiReplyText,
       isUser: false,
@@ -2255,14 +2423,35 @@ class CitizenStore extends ChangeNotifier {
       relatedReportIds: searchResult.reports.map((r) => r.id).toList(),
       reportDistancesMeters: searchResult.distancesMeters,
     );
-    _chatHistory.add(aiMsg);
-    notifyListeners();
+  }
+
+  String _chatFallbackNoticeFor(GeminiChatErrorType? errorType) {
+    return switch (errorType) {
+      GeminiChatErrorType.rateLimited =>
+        'Layanan asisten sedang padat, menampilkan panduan cepat lokal.',
+      GeminiChatErrorType.offline ||
+      GeminiChatErrorType.network ||
+      GeminiChatErrorType.timeout =>
+        'Koneksi terganggu, menampilkan panduan cepat lokal.',
+      _ =>
+        'Layanan asisten sedang tidak tersedia, menampilkan panduan cepat lokal.',
+    };
   }
 
   void clearChatHistory() {
-    if (_chatHistory.isEmpty) return;
+    final hadState =
+        _chatHistory.isNotEmpty ||
+        _lastChatInteractionId != null ||
+        _chatNotice != null ||
+        _isChatLoading;
+    _chatSessionGeneration++;
     _chatHistory.clear();
-    notifyListeners();
+    _lastChatInteractionId = null;
+    _chatNotice = null;
+    _isChatLoading = false;
+    if (hadState) {
+      notifyListeners();
+    }
   }
 
   String _formatDistance(double meters) {
@@ -2337,6 +2526,7 @@ class CitizenStore extends ChangeNotifier {
 
     // 2. Also detect known city/street/place tokens present in current reports
     for (final report in _reports) {
+      if (report.isDeleted) continue;
       final addrParts = report.address
           .toLowerCase()
           .split(RegExp(r'[,]+'))
@@ -2506,7 +2696,7 @@ class CitizenStore extends ChangeNotifier {
       );
     }
 
-    final allSortedByNewest = List<CityReport>.of(_reports)
+    final allSortedByNewest = _reports.where((r) => !r.isDeleted).toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     if (p.isEmpty &&
@@ -3296,6 +3486,8 @@ class CitizenStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _ownedGeminiChatService?.dispose();
+    _ownedGeminiChatService = null;
     _reportsSub?.cancel();
     _flagsSub?.cancel();
     _logsSub?.cancel();
