@@ -210,225 +210,235 @@ class _RegisterPageState extends State<RegisterPage> {
       resizeToAvoidBottomInset: true,
       appBar: AppBar(title: const Text('Daftar Akun')),
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
-              KotaKuLayout.screenPaddingX,
-              20,
-              KotaKuLayout.screenPaddingX,
-              32,
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const AuthBrandHeader(
-                    subtitle:
-                        'Buat akun Warga untuk mengirim dan memantau laporan.',
-                  ),
-                  const SizedBox(height: KotaKuLayout.sectionGap),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: AbsorbPointer(
-                        absorbing: _isBusy,
-                        child: Form(
-                          key: _formKey,
-                          autovalidateMode: _hasAttemptedSubmit
-                              ? AutovalidateMode.onUserInteraction
-                              : AutovalidateMode.disabled,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              TextFormField(
-                                key: const ValueKey('register-name-input'),
-                                controller: _nameController,
-                                maxLength: AuthValidator.maxNameLength,
-                                textCapitalization: TextCapitalization.words,
-                                textInputAction: TextInputAction.next,
-                                decoration: const InputDecoration(
-                                  labelText: 'Nama Lengkap',
-                                  hintText: 'Contoh: Rina Pratama',
-                                  prefixIcon: Icon(Icons.badge_outlined),
-                                  counterText: '',
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 680;
+            final formContent = _buildRegisterForm(c);
+
+            return Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  isWide ? 24 : KotaKuLayout.screenPaddingX,
+                  isWide ? 40 : 20,
+                  isWide ? 24 : KotaKuLayout.screenPaddingX,
+                  isWide ? 40 : 32,
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: isWide ? 460 : 440),
+                  child: isWide
+                      ? Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const AuthBrandHeader(
+                                  subtitle:
+                                      'Buat akun Warga untuk mengirim dan memantau laporan.',
                                 ),
-                                validator: AuthValidator.validateName,
-                              ),
-                              const SizedBox(height: 12),
-                              TextFormField(
-                                key: const ValueKey('register-email-input'),
-                                controller: _emailController,
-                                maxLength: AuthValidator.maxEmailLength,
-                                keyboardType: TextInputType.emailAddress,
-                                textInputAction: TextInputAction.next,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                decoration: const InputDecoration(
-                                  labelText: 'Email',
-                                  hintText: 'nama@email.com',
-                                  prefixIcon: Icon(Icons.email_outlined),
-                                  counterText: '',
-                                ),
-                                validator: AuthValidator.validateEmail,
-                              ),
-                              const SizedBox(height: 12),
-                              TextFormField(
-                                key: const ValueKey('register-password-input'),
-                                controller: _passwordController,
-                                focusNode: _passwordFocusNode,
-                                maxLength: AuthValidator.maxPasswordLength,
-                                keyboardType: TextInputType.visiblePassword,
-                                obscureText: _obscurePassword,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                textInputAction: TextInputAction.next,
-                                decoration: InputDecoration(
-                                  labelText: 'Kata Sandi',
-                                  hintText: 'Minimal 8 karakter',
-                                  counterText: '',
-                                  prefixIcon: const Icon(
-                                    Icons.lock_outline_rounded,
-                                  ),
-                                  suffixIcon: IconButton(
-                                    focusNode: _togglePasswordFocusNode,
-                                    tooltip: _obscurePassword
-                                        ? 'Tampilkan kata sandi'
-                                        : 'Sembunyikan kata sandi',
-                                    onPressed: _toggleObscurePassword,
-                                    icon: Icon(
-                                      _obscurePassword
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                    ),
-                                  ),
-                                ),
-                                validator: (value) =>
-                                    AuthValidator.validateRegistrationPassword(
-                                      value,
-                                      name: _nameController.text,
-                                      email: _emailController.text,
-                                    ),
-                              ),
-                              const SizedBox(height: 10),
-                              ValueListenableBuilder<TextEditingValue>(
-                                valueListenable: _passwordController,
-                                builder: (context, value, _) {
-                                  return PasswordStrengthMeter(
-                                    password: value.text,
-                                  );
-                                },
-                              ),
-                              const SizedBox(height: 12),
-                              TextFormField(
-                                key: const ValueKey(
-                                  'register-confirm-password-input',
-                                ),
-                                controller: _confirmPasswordController,
-                                focusNode: _confirmPasswordFocusNode,
-                                maxLength: AuthValidator.maxPasswordLength,
-                                keyboardType: TextInputType.visiblePassword,
-                                obscureText: _obscureConfirmPassword,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                textInputAction: TextInputAction.done,
-                                onFieldSubmitted: (_) => _submit(),
-                                decoration: InputDecoration(
-                                  labelText: 'Konfirmasi Kata Sandi',
-                                  hintText: 'Ulangi kata sandi',
-                                  counterText: '',
-                                  prefixIcon: const Icon(
-                                    Icons.verified_user_outlined,
-                                  ),
-                                  suffixIcon: IconButton(
-                                    focusNode: _toggleConfirmPasswordFocusNode,
-                                    tooltip: _obscureConfirmPassword
-                                        ? 'Tampilkan konfirmasi kata sandi'
-                                        : 'Sembunyikan konfirmasi kata sandi',
-                                    onPressed: _toggleObscureConfirmPassword,
-                                    icon: Icon(
-                                      _obscureConfirmPassword
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                    ),
-                                  ),
-                                ),
-                                validator: (value) {
-                                  if ((value ?? '').isEmpty) {
-                                    return 'Konfirmasi kata sandi wajib diisi.';
-                                  }
-                                  if (value != _passwordController.text) {
-                                    return 'Konfirmasi kata sandi tidak cocok.';
-                                  }
-                                  return null;
-                                },
-                              ),
-                              if (_errorMessage != null) ...[
-                                const SizedBox(height: 12),
-                                AuthStatusBanner.error(
-                                  key: const ValueKey('register-error-banner'),
-                                  message: _errorMessage!,
-                                ),
+                                const SizedBox(height: KotaKuLayout.sectionGap),
+                                formContent,
                               ],
-                              const SizedBox(height: 16),
-                              FilledButton(
-                                key: const ValueKey('register-submit-button'),
-                                onPressed: _isBusy ? null : _submit,
-                                child: _submitting
-                                    ? SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: c.onPrimary,
-                                        ),
-                                      )
-                                    : const Text('Daftar sebagai Warga'),
-                              ),
-                              const SizedBox(height: 12),
-                              GoogleAuthSection(
-                                buttonKey: const ValueKey(
-                                  'register-google-button',
-                                ),
-                                label: 'Daftar dengan Google',
-                                isLoading: _googleSubmitting,
-                                onPressed: _isBusy ? null : _submitGoogle,
-                              ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    'Sudah punya akun?',
-                                    style: TextStyle(
-                                      color: c.textSecondary,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  TextButton(
-                                    key: const ValueKey(
-                                      'register-back-to-login',
-                                    ),
-                                    onPressed: _isBusy
-                                        ? null
-                                        : () => Navigator.of(context).pop(),
-                                    child: const Text('Masuk'),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              const AuthSecurityFooter(),
-                            ],
+                            ),
                           ),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const AuthBrandHeader(
+                              subtitle:
+                                  'Buat akun Warga untuk mengirim dan memantau laporan.',
+                            ),
+                            const SizedBox(height: KotaKuLayout.sectionGap),
+                            Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: formContent,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRegisterForm(KotaKuColors c) {
+    return AbsorbPointer(
+      absorbing: _isBusy,
+      child: Form(
+        key: _formKey,
+        autovalidateMode: _hasAttemptedSubmit
+            ? AutovalidateMode.onUserInteraction
+            : AutovalidateMode.disabled,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              key: const ValueKey('register-name-input'),
+              controller: _nameController,
+              maxLength: AuthValidator.maxNameLength,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Nama Lengkap',
+                hintText: 'Contoh: Rina Pratama',
+                prefixIcon: Icon(Icons.badge_outlined),
+                counterText: '',
+              ),
+              validator: AuthValidator.validateName,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey('register-email-input'),
+              controller: _emailController,
+              maxLength: AuthValidator.maxEmailLength,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                hintText: 'nama@email.com',
+                prefixIcon: Icon(Icons.email_outlined),
+                counterText: '',
+              ),
+              validator: AuthValidator.validateEmail,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey('register-password-input'),
+              controller: _passwordController,
+              focusNode: _passwordFocusNode,
+              maxLength: AuthValidator.maxPasswordLength,
+              keyboardType: TextInputType.visiblePassword,
+              obscureText: _obscurePassword,
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: TextInputAction.next,
+              decoration: InputDecoration(
+                labelText: 'Kata Sandi',
+                hintText: 'Minimal 8 karakter',
+                counterText: '',
+                prefixIcon: const Icon(Icons.lock_outline_rounded),
+                suffixIcon: IconButton(
+                  focusNode: _togglePasswordFocusNode,
+                  tooltip: _obscurePassword
+                      ? 'Tampilkan kata sandi'
+                      : 'Sembunyikan kata sandi',
+                  onPressed: _toggleObscurePassword,
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
                   ),
-                ],
+                ),
+              ),
+              validator: (value) => AuthValidator.validateRegistrationPassword(
+                value,
+                name: _nameController.text,
+                email: _emailController.text,
               ),
             ),
-          ),
+            const SizedBox(height: 10),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _passwordController,
+              builder: (context, value, _) {
+                return PasswordStrengthMeter(password: value.text);
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey('register-confirm-password-input'),
+              controller: _confirmPasswordController,
+              focusNode: _confirmPasswordFocusNode,
+              maxLength: AuthValidator.maxPasswordLength,
+              keyboardType: TextInputType.visiblePassword,
+              obscureText: _obscureConfirmPassword,
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                labelText: 'Konfirmasi Kata Sandi',
+                hintText: 'Ulangi kata sandi',
+                counterText: '',
+                prefixIcon: const Icon(Icons.verified_user_outlined),
+                suffixIcon: IconButton(
+                  focusNode: _toggleConfirmPasswordFocusNode,
+                  tooltip: _obscureConfirmPassword
+                      ? 'Tampilkan konfirmasi kata sandi'
+                      : 'Sembunyikan konfirmasi kata sandi',
+                  onPressed: _toggleObscureConfirmPassword,
+                  icon: Icon(
+                    _obscureConfirmPassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                ),
+              ),
+              validator: (value) {
+                if ((value ?? '').isEmpty) {
+                  return 'Konfirmasi kata sandi wajib diisi.';
+                }
+                if (value != _passwordController.text) {
+                  return 'Konfirmasi kata sandi tidak cocok.';
+                }
+                return null;
+              },
+            ),
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 12),
+              AuthStatusBanner.error(
+                key: const ValueKey('register-error-banner'),
+                message: _errorMessage!,
+              ),
+            ],
+            const SizedBox(height: 16),
+            FilledButton(
+              key: const ValueKey('register-submit-button'),
+              onPressed: _isBusy ? null : _submit,
+              child: _submitting
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: c.onPrimary,
+                      ),
+                    )
+                  : const Text('Daftar sebagai Warga'),
+            ),
+            const SizedBox(height: 12),
+            GoogleAuthSection(
+              buttonKey: const ValueKey('register-google-button'),
+              label: 'Daftar dengan Google',
+              isLoading: _googleSubmitting,
+              onPressed: _isBusy ? null : _submitGoogle,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Sudah punya akun?',
+                  style: TextStyle(color: c.textSecondary, fontSize: 13),
+                ),
+                TextButton(
+                  key: const ValueKey('register-back-to-login'),
+                  onPressed: _isBusy ? null : () => Navigator.of(context).pop(),
+                  child: const Text('Masuk'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            const AuthSecurityFooter(),
+          ],
         ),
       ),
     );

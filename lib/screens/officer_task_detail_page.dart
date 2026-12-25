@@ -120,86 +120,264 @@ class _OfficerTaskDetailPageState extends State<OfficerTaskDetailPage> {
             ],
           ),
           body: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.only(bottom: 24),
-              children: [
-                _InitialReportPhoto(report: report),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (assignment.status == AssignmentStatus.needsRevision &&
-                          assignment.revisionNote.isNotEmpty) ...[
-                        _RevisionBanner(note: assignment.revisionNote),
-                        const SizedBox(height: 12),
-                      ],
-                      _OfficerProgressStepper(status: assignment.status),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          AssignmentStatusBadge(status: assignment.status),
-                          AssignmentPriorityBadge(priority: assignment.priority),
-                          CategoryBadge(category: report.category),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        report.title,
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                          height: 1.3,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 900;
+                final horizontalPad = constraints.maxWidth >= 840 ? 24.0 : 16.0;
+
+                if (isWide) {
+                  return SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad,
+                      18,
+                      horizontalPad,
+                      28,
+                    ),
+                    child: Center(
+                      heightFactor: 1.0,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1080),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 6,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (assignment.status ==
+                                          AssignmentStatus.needsRevision &&
+                                      assignment.revisionNote.isNotEmpty) ...[
+                                    _RevisionBanner(
+                                      note: assignment.revisionNote,
+                                    ),
+                                    const SizedBox(height: 12),
+                                  ],
+                                  Card(
+                                    clipBehavior: Clip.antiAlias,
+                                    child: _InitialReportPhoto(report: report),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Card(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(14),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 6,
+                                            children: [
+                                              AssignmentStatusBadge(
+                                                status: assignment.status,
+                                              ),
+                                              AssignmentPriorityBadge(
+                                                priority: assignment.priority,
+                                              ),
+                                              CategoryBadge(
+                                                category: report.category,
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Text(
+                                            report.title,
+                                            style: TextStyle(
+                                              color: c.textPrimary,
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.w600,
+                                              height: 1.3,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            report.description,
+                                            style: TextStyle(
+                                              color: c.textSecondary,
+                                              fontSize: 14,
+                                              height: 1.5,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _OperatorInstructionCard(
+                                    assignment: assignment,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _TaskLocationCard(report: report),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 20),
+                            Expanded(
+                              flex: 5,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _PublicStatusNotice(
+                                    publicStatus: report.status,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _OfficerProgressStepper(
+                                    status: assignment.status,
+                                  ),
+                                  if (canEditEvidence || isSubmitted)
+                                    const SizedBox(height: 14),
+                                  if (canEditEvidence)
+                                    _buildEvidenceForm(context, report)
+                                  else if (isSubmitted) ...[
+                                    OfficerSubmissionLogCard(
+                                      report: report,
+                                      assignment: assignment,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: OutlinedButton.icon(
+                                        key: const ValueKey(
+                                          'officer-open-log-button',
+                                        ),
+                                        onPressed: () =>
+                                            Navigator.of(context).push(
+                                              MaterialPageRoute<void>(
+                                                builder: (_) =>
+                                                    OfficerSubmissionLogPage(
+                                                      report: report,
+                                                      assignment: assignment,
+                                                    ),
+                                              ),
+                                            ),
+                                        icon: const Icon(
+                                          Icons.receipt_long_outlined,
+                                        ),
+                                        label: const Text(
+                                          'Lihat Detail Log Pengiriman',
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        report.description,
-                        style: TextStyle(
-                          color: c.textSecondary,
-                          fontSize: 14,
-                          height: 1.5,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      _OperatorInstructionCard(assignment: assignment),
-                      const SizedBox(height: 12),
-                      _TaskLocationCard(report: report),
-                      const SizedBox(height: 12),
-                      _PublicStatusNotice(publicStatus: report.status),
-                      const SizedBox(height: KotaKuLayout.sectionGap),
-                      if (canEditEvidence)
-                        _buildEvidenceForm(context, report)
-                      else if (isSubmitted) ...[
-                        OfficerSubmissionLogCard(
-                          report: report,
-                          assignment: assignment,
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            key: const ValueKey('officer-open-log-button'),
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => OfficerSubmissionLogPage(
+                    ),
+                  );
+                }
+
+                return Center(
+                  heightFactor: 1.0,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1080),
+                    child: ListView(
+                      padding: const EdgeInsets.only(bottom: 24),
+                      children: [
+                        _InitialReportPhoto(report: report),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPad,
+                            16,
+                            horizontalPad,
+                            0,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (assignment.status ==
+                                      AssignmentStatus.needsRevision &&
+                                  assignment.revisionNote.isNotEmpty) ...[
+                                _RevisionBanner(note: assignment.revisionNote),
+                                const SizedBox(height: 12),
+                              ],
+                              _OfficerProgressStepper(
+                                status: assignment.status,
+                              ),
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  AssignmentStatusBadge(
+                                    status: assignment.status,
+                                  ),
+                                  AssignmentPriorityBadge(
+                                    priority: assignment.priority,
+                                  ),
+                                  CategoryBadge(category: report.category),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                report.title,
+                                style: TextStyle(
+                                  color: c.textPrimary,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.3,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                report.description,
+                                style: TextStyle(
+                                  color: c.textSecondary,
+                                  fontSize: 14,
+                                  height: 1.5,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              _OperatorInstructionCard(assignment: assignment),
+                              const SizedBox(height: 12),
+                              _TaskLocationCard(report: report),
+                              const SizedBox(height: 12),
+                              _PublicStatusNotice(publicStatus: report.status),
+                              const SizedBox(height: KotaKuLayout.sectionGap),
+                              if (canEditEvidence)
+                                _buildEvidenceForm(context, report)
+                              else if (isSubmitted) ...[
+                                OfficerSubmissionLogCard(
                                   report: report,
                                   assignment: assignment,
                                 ),
-                              ),
-                            ),
-                            icon: const Icon(Icons.receipt_long_outlined),
-                            label: const Text('Lihat Detail Log Pengiriman'),
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton.icon(
+                                    key: const ValueKey(
+                                      'officer-open-log-button',
+                                    ),
+                                    onPressed: () =>
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) =>
+                                                OfficerSubmissionLogPage(
+                                                  report: report,
+                                                  assignment: assignment,
+                                                ),
+                                          ),
+                                        ),
+                                    icon: const Icon(
+                                      Icons.receipt_long_outlined,
+                                    ),
+                                    label: const Text(
+                                      'Lihat Detail Log Pengiriman',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                );
+              },
             ),
           ),
           bottomNavigationBar: _buildStickyStageBar(context, report, assignment),
@@ -219,39 +397,55 @@ class _OfficerTaskDetailPageState extends State<OfficerTaskDetailPage> {
     if (!isAcceptStage && !isStartStage) return null;
 
     final c = KotaKuColors.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border(top: BorderSide(color: c.border)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: ValueKey(
-                isAcceptStage
-                    ? 'officer-accept-task-button'
-                    : 'officer-start-work-button',
-              ),
-              onPressed: () => isAcceptStage
-                  ? _acceptTask(report.id)
-                  : _startWork(report.id),
-              icon: Icon(
-                isAcceptStage
-                    ? Icons.check_circle_outline_rounded
-                    : Icons.construction_rounded,
-                size: 18,
-              ),
-              label: Text(
-                isAcceptStage ? 'Terima Tugas' : 'Mulai Pengerjaan',
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final horizontalPad = constraints.maxWidth >= 840 ? 24.0 : 16.0;
+        return Container(
+          decoration: BoxDecoration(
+            color: c.surface,
+            border: Border(top: BorderSide(color: c.border)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Center(
+              heightFactor: 1.0,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1080),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPad,
+                    10,
+                    horizontalPad,
+                    12,
+                  ),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      key: ValueKey(
+                        isAcceptStage
+                            ? 'officer-accept-task-button'
+                            : 'officer-start-work-button',
+                      ),
+                      onPressed: () => isAcceptStage
+                          ? _acceptTask(report.id)
+                          : _startWork(report.id),
+                      icon: Icon(
+                        isAcceptStage
+                            ? Icons.check_circle_outline_rounded
+                            : Icons.construction_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        isAcceptStage ? 'Terima Tugas' : 'Mulai Pengerjaan',
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -340,7 +534,12 @@ class _OfficerTaskDetailPageState extends State<OfficerTaskDetailPage> {
                   onTap: _chooseEvidencePhoto,
                   borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
                   child: Container(
-                    height: 120,
+                    width: double.infinity,
+                    constraints: const BoxConstraints(minHeight: 120),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 16,
+                    ),
                     decoration: BoxDecoration(
                       color: c.surfaceSubtle,
                       borderRadius: BorderRadius.circular(
@@ -349,6 +548,7 @@ class _OfficerTaskDetailPageState extends State<OfficerTaskDetailPage> {
                       border: Border.all(color: c.border),
                     ),
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(
@@ -359,6 +559,7 @@ class _OfficerTaskDetailPageState extends State<OfficerTaskDetailPage> {
                         const SizedBox(height: 6),
                         Text(
                           'Unggah minimal 1 foto bukti',
+                          textAlign: TextAlign.center,
                           style: TextStyle(
                             color: c.textPrimary,
                             fontSize: 13,
@@ -368,6 +569,7 @@ class _OfficerTaskDetailPageState extends State<OfficerTaskDetailPage> {
                         const SizedBox(height: 2),
                         Text(
                           'Kamera atau galeri perangkat',
+                          textAlign: TextAlign.center,
                           style: TextStyle(color: c.textMuted, fontSize: 12),
                         ),
                       ],

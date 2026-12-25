@@ -33,110 +33,147 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Pengaturan')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        children: [
-          const _SubSectionTitle('Tampilan'),
-          Card(
-            child: Column(
-              children: [
-                if (widget.onThemeModeChanged != null) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Tema Aplikasi',
-                          style: TextStyle(
-                            color: c.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: SegmentedButton<ThemeMode>(
-                            segments: const [
-                              ButtonSegment(
-                                value: ThemeMode.system,
-                                label: Text('Sistem'),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 680;
+          final horizontalPad = isWide ? 24.0 : 16.0;
+
+          return ListView(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPad,
+              isWide ? 24 : 16,
+              horizontalPad,
+              32,
+            ),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: isWide ? 720 : double.infinity,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const _SubSectionTitle('Tampilan'),
+                      Card(
+                        child: Column(
+                          children: [
+                            if (widget.onThemeModeChanged != null) ...[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  12,
+                                  16,
+                                  12,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Tema Aplikasi',
+                                      style: TextStyle(
+                                        color: c.textPrimary,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: SegmentedButton<ThemeMode>(
+                                        segments: const [
+                                          ButtonSegment(
+                                            value: ThemeMode.system,
+                                            label: Text('Sistem'),
+                                          ),
+                                          ButtonSegment(
+                                            value: ThemeMode.light,
+                                            label: Text('Terang'),
+                                          ),
+                                          ButtonSegment(
+                                            value: ThemeMode.dark,
+                                            label: Text('Gelap'),
+                                          ),
+                                        ],
+                                        selected: {widget.themeMode},
+                                        showSelectedIcon: false,
+                                        onSelectionChanged: (selection) =>
+                                            widget.onThemeModeChanged!(
+                                              selection.first,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                              ButtonSegment(
-                                value: ThemeMode.light,
-                                label: Text('Terang'),
-                              ),
-                              ButtonSegment(
-                                value: ThemeMode.dark,
-                                label: Text('Gelap'),
-                              ),
+                              const Divider(height: 1),
                             ],
-                            selected: {widget.themeMode},
-                            showSelectedIcon: false,
-                            onSelectionChanged: (selection) =>
-                                widget.onThemeModeChanged!(selection.first),
-                          ),
+                            ListTile(
+                              leading: const Icon(Icons.language_rounded),
+                              title: const Text('Bahasa Antarmuka'),
+                              trailing: Text(
+                                'Indonesia',
+                                style: TextStyle(
+                                  color: c.textSecondary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1),
-                ],
-                ListTile(
-                  leading: const Icon(Icons.language_rounded),
-                  title: const Text('Bahasa Antarmuka'),
-                  trailing: Text(
-                    'Indonesia',
-                    style: TextStyle(
-                      color: c.textSecondary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
+                      ),
+                      const SizedBox(height: KotaKuLayout.sectionGap),
+                      const _SubSectionTitle('Data & Penyimpanan'),
+                      Card(
+                        child: Column(
+                          children: [
+                            ListTile(
+                              leading: Icon(
+                                Icons.cleaning_services_outlined,
+                                color: c.danger,
+                              ),
+                              title: Text(
+                                'Hapus Cache & Riwayat Chat',
+                                style: TextStyle(
+                                  color: c.danger,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              subtitle: const Text(
+                                'Bersihkan draf laporan dan riwayat percakapan Asisten Kota',
+                              ),
+                              onTap: _confirmClearCache,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: KotaKuLayout.sectionGap),
+                      const _SubSectionTitle('Tentang'),
+                      Card(
+                        child: Column(
+                          children: [
+                            const ListTile(
+                              leading: Icon(Icons.info_outline_rounded),
+                              title: Text('KotaKu Lapor'),
+                              subtitle: Text('Versi 1.0.0'),
+                            ),
+                            const Divider(height: 1, indent: 56),
+                            const ListTile(
+                              leading: Icon(Icons.map_outlined),
+                              title: Text('Sumber Data Peta'),
+                              subtitle: Text('© OpenStreetMap contributors'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: KotaKuLayout.sectionGap),
-          const _SubSectionTitle('Data & Penyimpanan'),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: Icon(Icons.cleaning_services_outlined, color: c.danger),
-                  title: Text(
-                    'Hapus Cache & Riwayat Chat',
-                    style: TextStyle(color: c.danger, fontWeight: FontWeight.w500),
-                  ),
-                  subtitle: const Text(
-                    'Bersihkan draf laporan dan riwayat percakapan Asisten Kota',
-                  ),
-                  onTap: _confirmClearCache,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: KotaKuLayout.sectionGap),
-          const _SubSectionTitle('Tentang'),
-          Card(
-            child: Column(
-              children: [
-                const ListTile(
-                  leading: Icon(Icons.info_outline_rounded),
-                  title: Text('KotaKu Lapor'),
-                  subtitle: Text('Versi 1.0.0'),
-                ),
-                const Divider(height: 1, indent: 56),
-                const ListTile(
-                  leading: Icon(Icons.map_outlined),
-                  title: Text('Sumber Data Peta'),
-                  subtitle: Text('© OpenStreetMap contributors'),
-                ),
-              ],
-            ),
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }

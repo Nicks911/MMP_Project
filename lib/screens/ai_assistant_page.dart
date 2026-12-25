@@ -195,10 +195,15 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         Widget buildBody({required bool includeFilters}) {
           return LayoutBuilder(
             builder: (context, constraints) {
+              final maxWidth = constraints.maxWidth.isFinite
+                  ? constraints.maxWidth
+                  : MediaQuery.sizeOf(context).width;
+              final isWide = maxWidth >= 720;
+              final showSideFraming = maxWidth > KotaKuLayout.chatMaxWidth + 24;
               final maxAccessoryHeight = constraints.hasBoundedHeight
                   ? (constraints.maxHeight * 0.42).clamp(0.0, double.infinity)
                   : double.infinity;
-              return Column(
+              final chatColumn = Column(
                 children: [
                   Expanded(
                     child: showMessageList
@@ -206,6 +211,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                             messages,
                             c,
                             isLoading: isLoading,
+                            isWide: isWide,
                           )
                         : _buildEmptyState(c),
                   ),
@@ -216,16 +222,45 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (chatNotice != null)
-                            _buildChatNoticeBar(chatNotice, c),
+                            _buildChatNoticeBar(chatNotice, c, isWide: isWide),
                           if (includeFilters)
-                            _buildKeywordAndRangeBar(c, isLoading: isLoading),
-                          _buildTopicSuggestionsBar(c, isLoading: isLoading),
+                            _buildKeywordAndRangeBar(
+                              c,
+                              isLoading: isLoading,
+                              isWide: isWide,
+                            ),
+                          _buildTopicSuggestionsBar(
+                            c,
+                            isLoading: isLoading,
+                            isWide: isWide,
+                          ),
                         ],
                       ),
                     ),
                   ),
-                  _buildBottomInputBar(c, isLoading: isLoading),
+                  _buildBottomInputBar(c, isLoading: isLoading, isWide: isWide),
                 ],
+              );
+
+              if (!isWide) {
+                return chatColumn;
+              }
+
+              return Center(
+                child: Container(
+                  constraints: const BoxConstraints(
+                    maxWidth: KotaKuLayout.chatMaxWidth,
+                  ),
+                  decoration: showSideFraming
+                      ? BoxDecoration(
+                          color: c.background,
+                          border: Border.symmetric(
+                            vertical: BorderSide(color: c.border, width: 1),
+                          ),
+                        )
+                      : null,
+                  child: chatColumn,
+                ),
               );
             },
           );
@@ -255,15 +290,18 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   }
 
   Widget _buildEmptyState(KotaKuColors c) {
-    return const Center(
+    return Center(
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(16, 24, 16, 24),
-        child: EmptyStateView(
-          icon: Icons.smart_toy_outlined,
-          title: 'Tanya Asisten Kota',
-          message:
-              'Tanyakan seputar panduan pelaporan masalah kota, kategori layanan, '
-              'atau alur penanganan laporan.',
+        padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: const EmptyStateView(
+            icon: Icons.smart_toy_outlined,
+            title: 'Tanya Asisten Kota',
+            message:
+                'Tanyakan seputar panduan pelaporan masalah kota, kategori layanan, '
+                'atau alur penanganan laporan.',
+          ),
         ),
       ),
     );
@@ -273,10 +311,12 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     List<ChatMessage> messages,
     KotaKuColors c, {
     required bool isLoading,
+    bool isWide = false,
   }) {
+    final horizontal = isWide ? 24.0 : 16.0;
     return ListView.builder(
       controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      padding: EdgeInsets.fromLTRB(horizontal, 16, horizontal, 16),
       itemCount: messages.length + (isLoading ? 1 : 0),
       itemBuilder: (context, index) {
         if (index >= messages.length) {
@@ -293,7 +333,11 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     );
   }
 
-  Widget _buildChatNoticeBar(String notice, KotaKuColors c) {
+  Widget _buildChatNoticeBar(
+    String notice,
+    KotaKuColors c, {
+    bool isWide = false,
+  }) {
     return Container(
       key: const ValueKey('assistant-notice-bar'),
       width: double.infinity,
@@ -301,7 +345,10 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         color: c.warningBg,
         border: Border(top: BorderSide(color: c.border, width: 1)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: isWide ? 20 : 14,
+        vertical: 8,
+      ),
       child: Row(
         children: [
           Icon(
@@ -328,13 +375,22 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     );
   }
 
-  Widget _buildKeywordAndRangeBar(KotaKuColors c, {required bool isLoading}) {
+  Widget _buildKeywordAndRangeBar(
+    KotaKuColors c, {
+    required bool isLoading,
+    bool isWide = false,
+  }) {
     return Container(
       decoration: BoxDecoration(
         color: c.surface,
         border: Border(top: BorderSide(color: c.border, width: 1)),
       ),
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      padding: EdgeInsets.fromLTRB(
+        isWide ? 20 : 12,
+        8,
+        isWide ? 20 : 12,
+        8,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -453,7 +509,12 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     );
   }
 
-  Widget _buildTopicSuggestionsBar(KotaKuColors c, {required bool isLoading}) {
+  Widget _buildTopicSuggestionsBar(
+    KotaKuColors c, {
+    required bool isLoading,
+    bool isWide = false,
+  }) {
+    final horizontal = isWide ? 20.0 : 16.0;
     return Container(
       key: const ValueKey('assistant-quick-prompts-bar'),
       width: double.infinity,
@@ -467,7 +528,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: EdgeInsets.symmetric(horizontal: horizontal),
             child: Text(
               'Topik Pertanyaan Cepat',
               maxLines: 1,
@@ -481,7 +542,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
           ),
           const SizedBox(height: 6),
           SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: EdgeInsets.symmetric(horizontal: horizontal),
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
@@ -511,14 +572,19 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     );
   }
 
-  Widget _buildBottomInputBar(KotaKuColors c, {required bool isLoading}) {
+  Widget _buildBottomInputBar(
+    KotaKuColors c, {
+    required bool isLoading,
+    bool isWide = false,
+  }) {
+    final horizontal = isWide ? 20.0 : 16.0;
     return Container(
       key: const ValueKey('assistant-input-bar'),
       decoration: BoxDecoration(
         color: c.surface,
         border: Border(top: BorderSide(color: c.border, width: 1)),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+      padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 10),
       child: SafeArea(
         top: false,
         child: Row(
@@ -633,44 +699,47 @@ class _TypingIndicatorBubble extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Flexible(
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 12,
-              ),
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(KotaKuLayout.radiusCard),
-                  topRight: Radius.circular(KotaKuLayout.radiusCard),
-                  bottomLeft: Radius.circular(2),
-                  bottomRight: Radius.circular(KotaKuLayout.radiusCard),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 580),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
                 ),
-                border: Border.all(color: c.border, width: 1),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: c.primary,
-                    ),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(KotaKuLayout.radiusCard),
+                    topRight: Radius.circular(KotaKuLayout.radiusCard),
+                    bottomLeft: Radius.circular(2),
+                    bottomRight: Radius.circular(KotaKuLayout.radiusCard),
                   ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(
-                      'Asisten Kota sedang menyusun jawaban...',
-                      style: TextStyle(
-                        color: c.textSecondary,
-                        fontSize: 13.5,
-                        height: 1.4,
+                  border: Border.all(color: c.border, width: 1),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: c.primary,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        'Asisten Kota sedang menyusun jawaban...',
+                        style: TextStyle(
+                          color: c.textSecondary,
+                          fontSize: 13.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -722,43 +791,50 @@ class _ChatBubbleTile extends StatelessWidget {
                 const SizedBox(width: 8),
               ],
               Flexible(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isUser ? c.primary : c.surface,
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(KotaKuLayout.radiusCard),
-                      topRight: const Radius.circular(KotaKuLayout.radiusCard),
-                      bottomLeft: Radius.circular(
-                        isUser ? KotaKuLayout.radiusCard : 2,
-                      ),
-                      bottomRight: Radius.circular(
-                        isUser ? 2 : KotaKuLayout.radiusCard,
-                      ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 580),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
                     ),
-                    border: isUser ? null : Border.all(color: c.border, width: 1),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _FormattedChatMessage(
-                        text: message.text,
-                        isUser: isUser,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _formatTime(message.timestamp),
-                        style: TextStyle(
-                          color: isUser
-                              ? c.onPrimary.withValues(alpha: 0.75)
-                              : c.textMuted,
-                          fontSize: 11,
+                    decoration: BoxDecoration(
+                      color: isUser ? c.primary : c.surface,
+                      borderRadius: BorderRadius.only(
+                        topLeft: const Radius.circular(KotaKuLayout.radiusCard),
+                        topRight: const Radius.circular(
+                          KotaKuLayout.radiusCard,
+                        ),
+                        bottomLeft: Radius.circular(
+                          isUser ? KotaKuLayout.radiusCard : 2,
+                        ),
+                        bottomRight: Radius.circular(
+                          isUser ? 2 : KotaKuLayout.radiusCard,
                         ),
                       ),
-                    ],
+                      border: isUser
+                          ? null
+                          : Border.all(color: c.border, width: 1),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _FormattedChatMessage(
+                          text: message.text,
+                          isUser: isUser,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _formatTime(message.timestamp),
+                          style: TextStyle(
+                            color: isUser
+                                ? c.onPrimary.withValues(alpha: 0.75)
+                                : c.textMuted,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -771,23 +847,27 @@ class _ChatBubbleTile extends StatelessWidget {
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.only(left: 40),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final report in relatedReports)
-                    _RelatedReportCard(
-                      report: report,
-                      distanceMeters: message.reportDistancesMeters[report.id],
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ReportDetailPage(
-                            store: store,
-                            reportId: report.id,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 580),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final report in relatedReports)
+                      _RelatedReportCard(
+                        report: report,
+                        distanceMeters:
+                            message.reportDistancesMeters[report.id],
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ReportDetailPage(
+                              store: store,
+                              reportId: report.id,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],

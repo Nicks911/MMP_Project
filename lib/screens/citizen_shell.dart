@@ -13,6 +13,7 @@ import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
 import '../widgets/edit_profile_dialog.dart';
 import '../widgets/empty_state_view.dart';
+import '../widgets/kotaku_adaptive_scaffold.dart';
 import '../widgets/kotaku_bottom_nav_bar.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/report_card.dart';
@@ -155,12 +156,85 @@ class _CitizenShellState extends State<CitizenShell> {
                 widget.user.role,
                 userId: widget.user.id,
               );
+        final isWideViewport =
+            MediaQuery.sizeOf(context).width >= KotaKuLayout.expandedMinWidth;
 
-        return Scaffold(
+        final destinations = _isGuest
+            ? const [
+                KotaKuSidebarDestination(
+                  key: ValueKey('citizen-nav-home'),
+                  icon: Icons.home_outlined,
+                  selectedIcon: Icons.home_rounded,
+                  label: 'Beranda',
+                ),
+                KotaKuSidebarDestination(
+                  key: ValueKey('citizen-nav-map'),
+                  icon: Icons.map_outlined,
+                  selectedIcon: Icons.map_rounded,
+                  label: 'Peta',
+                ),
+              ]
+            : const [
+                KotaKuSidebarDestination(
+                  key: ValueKey('citizen-nav-home'),
+                  icon: Icons.home_outlined,
+                  selectedIcon: Icons.home_rounded,
+                  label: 'Beranda',
+                ),
+                KotaKuSidebarDestination(
+                  key: ValueKey('citizen-nav-map'),
+                  icon: Icons.map_outlined,
+                  selectedIcon: Icons.map_rounded,
+                  label: 'Peta',
+                ),
+                KotaKuSidebarDestination(
+                  key: ValueKey('citizen-nav-assistant'),
+                  icon: Icons.smart_toy_outlined,
+                  selectedIcon: Icons.smart_toy_rounded,
+                  label: 'Asisten',
+                ),
+                KotaKuSidebarDestination(
+                  key: ValueKey('citizen-nav-profile'),
+                  icon: Icons.person_outline_rounded,
+                  selectedIcon: Icons.person_rounded,
+                  label: 'Profil',
+                ),
+              ];
+
+        final primaryAction = _isGuest
+            ? (widget.onRequestLogin == null
+                  ? null
+                  : KotaKuSidebarPrimaryAction(
+                      key: const ValueKey('guest-sidebar-login-button'),
+                      icon: Icons.login_rounded,
+                      label: 'Masuk',
+                      tooltip: 'Masuk ke akun KotaKu Lapor',
+                      onTap: _requestLogin,
+                    ))
+            : KotaKuSidebarPrimaryAction(
+                key: const ValueKey('create-report'),
+                icon: Icons.campaign_outlined,
+                label: 'Buat Laporan',
+                tooltip: 'Buat Laporan',
+                onTap: _openCreateReport,
+              );
+
+        return KotaKuAdaptiveScaffold(
+          destinations: destinations,
+          selectedIndex: activeTab,
+          onDestinationSelected: (index) => setState(() {
+            _tab = index;
+            _visitedTabs.add(index);
+          }),
+          sidebarBrandTitle: 'KotaKu Lapor',
+          sidebarSubtitle: _isGuest ? 'Mode Tamu' : 'Forum Warga',
+          primaryAction: primaryAction,
           appBar: activeTab == 0
               ? null
               : AppBar(
-                  titleSpacing: KotaKuLayout.screenPaddingX,
+                  titleSpacing: isWideViewport
+                      ? 24
+                      : KotaKuLayout.screenPaddingX,
                   title: Text(titles[activeTab]),
                   actions: [
                     if (!_isGuest &&
@@ -238,7 +312,7 @@ class _CitizenShellState extends State<CitizenShell> {
                     ),
                   ],
           ),
-          bottomNavigationBar: _isGuest
+          mobileBottomNavBar: _isGuest
               ? _GuestBottomNavBar(
                   selectedIndex: activeTab,
                   onSelected: (index) => setState(() {
@@ -537,12 +611,35 @@ class _HomeTabState extends State<_HomeTab> {
       _status != 'Semua status' ||
       _searchController.text.trim().isNotEmpty;
 
-  Widget _centered({required Widget child, EdgeInsetsGeometry? padding}) {
+  Widget _centered({
+    required double maxWidth,
+    required Widget child,
+    EdgeInsetsGeometry? padding,
+  }) {
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: KotaKuLayout.forumMaxWidth),
+        constraints: BoxConstraints(maxWidth: maxWidth),
         child: padding != null ? Padding(padding: padding, child: child) : child,
       ),
+    );
+  }
+
+  Widget _buildReportCard(CityReport report) {
+    final distanceMeters = _userPosition == null
+        ? null
+        : const Distance().as(
+            LengthUnit.Meter,
+            LatLng(_userPosition!.latitude, _userPosition!.longitude),
+            LatLng(report.latitude, report.longitude),
+          );
+    return ReportCard(
+      report: report,
+      distanceMeters: distanceMeters,
+      onTap: () => widget.onOpenReport(report),
+      onVote: widget.isGuest || report.isMine
+          ? null
+          : () => widget.store.toggleUpvote(report.id),
+      onShare: () => _shareReport(report),
     );
   }
 
@@ -557,398 +654,550 @@ class _HomeTabState extends State<_HomeTab> {
         final allCount = store.reports.length;
         final reports = _filteredReports();
 
-        return RefreshIndicator(
-          color: c.primary,
-          onRefresh: _handleRefresh,
-          child: CustomScrollView(
-            key: const PageStorageKey('report-feed'),
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverAppBar(
-                floating: true,
-                snap: true,
-                pinned: false,
-                elevation: 0,
-                scrolledUnderElevation: 0,
-                backgroundColor: c.surface,
-                surfaceTintColor: Colors.transparent,
-                titleSpacing: KotaKuLayout.screenPaddingX,
-                toolbarHeight: 60,
-                title: Row(
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: c.primarySoft,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: c.primary.withValues(alpha: 0.25),
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.location_city_rounded,
-                        size: 19,
-                        color: c.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'KotaKu Lapor',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: c.textPrimary,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.25,
-                              height: 1.2,
-                            ),
-                          ),
-                          Text(
-                            widget.isGuest
-                                ? 'Mode Tamu · $allCount laporan aktif'
-                                : 'Forum Warga · $allCount laporan aktif',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: c.textMuted,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              height: 1.2,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                actions: [
-                  if (widget.isGuest)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: _GuestLoginPillButton(
-                        buttonKey: const ValueKey('guest-login-button'),
-                        onPressed: widget.onRequestLogin,
-                      ),
-                    )
-                  else ...[
-                    _NotificationBellButton(
-                      unreadCount: widget.unreadNotificationCount,
-                      onPressed: widget.onOpenNotifications,
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                ],
-                bottom: PreferredSize(
-                  preferredSize: const Size.fromHeight(1),
-                  child: Divider(height: 1, color: c.border),
-                ),
-              ),
-              if (store.isOffline || store.pendingSyncCount > 0)
-                SliverToBoxAdapter(
-                  child: OfflineBanner(
-                    pendingSyncCount: store.pendingSyncCount,
-                    onSync: store.syncOfflineReports,
-                  ),
-                ),
-              SliverToBoxAdapter(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: c.surface,
-                    border: Border(
-                      bottom: BorderSide(color: c.border, width: 1),
-                    ),
-                  ),
-                  child: _centered(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final availableWidth = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : MediaQuery.sizeOf(context).width;
+            final viewportWidth = MediaQuery.sizeOf(context).width;
+            final isWide = availableWidth >= KotaKuLayout.expandedMinWidth;
+            final isTwoColumn = availableWidth >= 960;
+            final hasExtendedSidebar =
+                viewportWidth >= KotaKuLayout.desktopSidebarMinWidth;
+            final scaledBody = MediaQuery.textScalerOf(context).scale(14);
+            final largeText = scaledBody >= 20;
+            final contentMaxWidth = isTwoColumn
+                ? KotaKuLayout.wideMaxWidth
+                : KotaKuLayout.forumMaxWidth;
+            final horizontalPadding = isWide ? 24.0 : 16.0;
+
+            final headerTitle = hasExtendedSidebar
+                ? (widget.isGuest ? 'Jelajah Laporan' : 'Forum Warga')
+                : 'KotaKu Lapor';
+            final headerSubtitle = hasExtendedSidebar
+                ? (store.isLoadingReports && allCount == 0
+                      ? (widget.isGuest
+                            ? 'Mode Tamu · Memuat laporan...'
+                            : 'Memuat laporan...')
+                      : (widget.isGuest
+                            ? 'Mode Tamu · $allCount laporan aktif'
+                            : '$allCount laporan aktif'))
+                : (store.isLoadingReports && allCount == 0
+                      ? (widget.isGuest
+                            ? 'Mode Tamu · Memuat laporan...'
+                            : 'Forum Warga · Memuat laporan...')
+                      : (widget.isGuest
+                            ? 'Mode Tamu · $allCount laporan aktif'
+                            : 'Forum Warga · $allCount laporan aktif'));
+
+            return RefreshIndicator(
+              color: c.primary,
+              onRefresh: _handleRefresh,
+              child: CustomScrollView(
+                key: const PageStorageKey('report-feed'),
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverAppBar(
+                    floating: true,
+                    snap: true,
+                    pinned: false,
+                    elevation: 0,
+                    scrolledUnderElevation: 0,
+                    backgroundColor: c.surface,
+                    surfaceTintColor: Colors.transparent,
+                    titleSpacing: isWide ? 24 : KotaKuLayout.screenPaddingX,
+                    toolbarHeight: largeText ? 76 : 60,
+                    title: Row(
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                          child: Row(
+                        if (!hasExtendedSidebar) ...[
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: c.primarySoft,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: c.primary.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.location_city_rounded,
+                              size: 19,
+                              color: c.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                        ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Expanded(
-                                child: TextField(
-                                  key: const ValueKey('forum-search-input'),
-                                  controller: _searchController,
-                                  onChanged: (_) => setState(() {}),
-                                  textInputAction: TextInputAction.search,
-                                  decoration: InputDecoration(
-                                    hintText:
-                                        'Cari laporan, jalan, atau pelapor...',
-                                    prefixIcon: const Icon(
-                                      Icons.search_rounded,
-                                    ),
-                                    isDense: true,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 12,
-                                    ),
-                                    suffixIcon: _searchController.text.isEmpty
-                                        ? null
-                                        : IconButton(
-                                            tooltip: 'Hapus pencarian',
-                                            onPressed: () {
-                                              _searchController.clear();
-                                              setState(() {});
-                                            },
-                                            icon: const Icon(
-                                              Icons.close_rounded,
-                                            ),
-                                          ),
-                                  ),
+                              Text(
+                                headerTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: c.textPrimary,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.25,
+                                  height: 1.2,
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Tooltip(
-                                message: 'Filter status laporan',
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    Material(
-                                      color: _hasActiveStatusFilter
-                                          ? c.primarySoft
-                                          : c.surface,
-                                      borderRadius: BorderRadius.circular(
-                                        KotaKuLayout.radiusButton,
-                                      ),
-                                      child: InkWell(
-                                        key: const ValueKey(
-                                          'forum-status-filter-button',
-                                        ),
-                                        onTap: _openStatusFilterSheet,
-                                        borderRadius: BorderRadius.circular(
-                                          KotaKuLayout.radiusButton,
-                                        ),
-                                        child: Container(
-                                          height: 48,
-                                          width: 48,
-                                          decoration: BoxDecoration(
-                                            border: Border.all(
-                                              color: _hasActiveStatusFilter
-                                                  ? c.primary
-                                                  : c.border,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              KotaKuLayout.radiusButton,
-                                            ),
-                                          ),
-                                          child: Icon(
-                                            Icons.tune_rounded,
-                                            color: _hasActiveStatusFilter
-                                                ? c.primary
-                                                : c.textPrimary,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    if (_hasActiveStatusFilter)
-                                      Positioned(
-                                        top: -3,
-                                        right: -3,
-                                        child: Container(
-                                          width: 11,
-                                          height: 11,
-                                          decoration: BoxDecoration(
-                                            color: c.primary,
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: c.surface,
-                                              width: 1.5,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
+                              Text(
+                                headerSubtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: c.textMuted,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.2,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
                                   ],
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        SizedBox(
-                          height: 44,
-                          child: ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _categories.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 8),
-                            itemBuilder: (context, index) {
-                              final item = _categories[index];
-                              final selected = _category == item;
-                              return ChoiceChip(
-                                avatar: item == 'Semua'
-                                    ? null
-                                    : Icon(
-                                        reportCategoryIcon(item),
-                                        size: 15,
-                                        color: selected
-                                            ? c.primary
-                                            : c.textSecondary,
-                                      ),
-                                label: Text(item),
-                                selected: selected,
-                                onSelected: (_) =>
-                                    setState(() => _category = item),
-                                showCheckmark: false,
-                                selectedColor: c.primarySoft,
-                                backgroundColor: c.surfaceSubtle,
-                                side: BorderSide(
-                                  color: selected
-                                      ? c.primary
-                                      : Colors.transparent,
-                                ),
-                                labelStyle: TextStyle(
-                                  color: selected ? c.primary : c.textSecondary,
-                                  fontWeight: selected
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  fontSize: 12,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
                       ],
                     ),
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: _centered(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: widget.isGuest
-                      ? _GuestModeBannerCard(onLoginTap: widget.onRequestLogin)
-                      : _ForumComposerCard(
-                          user: widget.user,
-                          onTap: widget.onOpenCreateReport,
-                        ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: _centered(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-                  child: _ForumSortBar(
-                    selectedSort: _sort,
-                    resultCount: reports.length,
-                    onSelectSort: _selectSort,
-                  ),
-                ),
-              ),
-              if (_hasActiveStatusFilter)
-                SliverToBoxAdapter(
-                  child: _centered(
-                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        InputChip(
-                          avatar: Icon(
-                            Icons.filter_alt_outlined,
-                            size: 15,
-                            color: c.primary,
+                    actions: [
+                      if (widget.isGuest)
+                        Padding(
+                          padding: EdgeInsets.only(right: isWide ? 20 : 12),
+                          child: _GuestLoginPillButton(
+                            buttonKey: const ValueKey('guest-login-button'),
+                            onPressed: widget.onRequestLogin,
                           ),
-                          label: Text('Status: $_status'),
-                          onDeleted: () =>
-                              setState(() => _status = 'Semua status'),
+                        )
+                      else ...[
+                        _NotificationBellButton(
+                          unreadCount: widget.unreadNotificationCount,
+                          onPressed: widget.onOpenNotifications,
                         ),
+                        SizedBox(width: isWide ? 12 : 4),
                       ],
+                    ],
+                    bottom: PreferredSize(
+                      preferredSize: const Size.fromHeight(1),
+                      child: Divider(height: 1, color: c.border),
                     ),
                   ),
-                ),
-              if (_isRefreshing)
-                SliverList.builder(
-                  itemCount: 3,
-                  itemBuilder: (context, index) => _centered(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: ReportCardSkeleton(showMedia: index == 0),
-                  ),
-                )
-              else if (reports.isEmpty)
-                SliverToBoxAdapter(
-                  child: _centered(
-                    padding: const EdgeInsets.fromLTRB(16, 48, 16, 48),
-                    child: EmptyStateView(
-                      icon: Icons.search_off_rounded,
-                      title: 'Tidak ada laporan ditemukan',
-                      message: _hasAnyFilter
-                          ? 'Ubah kata kunci, kategori, atau filter status.'
-                          : widget.isGuest
-                          ? 'Masuk untuk mulai melaporkan kondisi sekitar.'
-                          : 'Jadilah warga pertama yang melaporkan kondisi sekitar.',
-                      actionLabel: _hasAnyFilter
-                          ? 'Reset Filter'
-                          : widget.isGuest
-                          ? 'Masuk'
-                          : 'Buat Laporan',
-                      onAction: _hasAnyFilter
-                          ? () => setState(() {
-                              _searchController.clear();
-                              _category = 'Semua';
-                              _status = 'Semua status';
-                              _sort = 'Terbaru';
-                            })
-                          : widget.isGuest
-                          ? widget.onRequestLogin
-                          : widget.onOpenCreateReport,
+                  if (store.isOffline || store.pendingSyncCount > 0)
+                    SliverToBoxAdapter(
+                      child: OfflineBanner(
+                        pendingSyncCount: store.pendingSyncCount,
+                        onSync: store.syncOfflineReports,
+                      ),
                     ),
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.only(top: 4, bottom: 32),
-                  sliver: SliverList.builder(
-                    itemCount: reports.length,
-                    itemBuilder: (context, index) {
-                      final report = reports[index];
-                      final distanceMeters = _userPosition == null
-                          ? null
-                          : const Distance().as(
-                              LengthUnit.Meter,
-                              LatLng(
-                                _userPosition!.latitude,
-                                _userPosition!.longitude,
+                  SliverToBoxAdapter(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        border: Border(
+                          bottom: BorderSide(color: c.border, width: 1),
+                        ),
+                      ),
+                      child: _centered(
+                        maxWidth: contentMaxWidth,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                horizontalPadding,
+                                12,
+                                horizontalPadding,
+                                10,
                               ),
-                              LatLng(report.latitude, report.longitude),
-                            );
-                      return _centered(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: ReportCard(
-                          report: report,
-                          distanceMeters: distanceMeters,
-                          onTap: () => widget.onOpenReport(report),
-                          onVote: widget.isGuest || report.isMine
-                              ? null
-                              : () => widget.store.toggleUpvote(report.id),
-                          onShare: () => _shareReport(report),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      key: const ValueKey('forum-search-input'),
+                                      controller: _searchController,
+                                      onChanged: (_) => setState(() {}),
+                                      textInputAction: TextInputAction.search,
+                                      decoration: InputDecoration(
+                                        hintText:
+                                            'Cari laporan, jalan, atau pelapor...',
+                                        prefixIcon: const Icon(
+                                          Icons.search_rounded,
+                                        ),
+                                        isDense: true,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 12,
+                                        ),
+                                        suffixIcon:
+                                            _searchController.text.isEmpty
+                                            ? null
+                                            : IconButton(
+                                                tooltip: 'Hapus pencarian',
+                                                onPressed: () {
+                                                  _searchController.clear();
+                                                  setState(() {});
+                                                },
+                                                icon: const Icon(
+                                                  Icons.close_rounded,
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Tooltip(
+                                    message: 'Filter status laporan',
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        Material(
+                                          color: _hasActiveStatusFilter
+                                              ? c.primarySoft
+                                              : c.surface,
+                                          borderRadius: BorderRadius.circular(
+                                            KotaKuLayout.radiusButton,
+                                          ),
+                                          child: InkWell(
+                                            key: const ValueKey(
+                                              'forum-status-filter-button',
+                                            ),
+                                            onTap: _openStatusFilterSheet,
+                                            borderRadius: BorderRadius.circular(
+                                              KotaKuLayout.radiusButton,
+                                            ),
+                                            child: Container(
+                                              height: 48,
+                                              width: 48,
+                                              decoration: BoxDecoration(
+                                                border: Border.all(
+                                                  color: _hasActiveStatusFilter
+                                                      ? c.primary
+                                                      : c.border,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      KotaKuLayout.radiusButton,
+                                                    ),
+                                              ),
+                                              child: Icon(
+                                                Icons.tune_rounded,
+                                                color: _hasActiveStatusFilter
+                                                    ? c.primary
+                                                    : c.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        if (_hasActiveStatusFilter)
+                                          Positioned(
+                                            top: -3,
+                                            right: -3,
+                                            child: Container(
+                                              width: 11,
+                                              height: 11,
+                                              decoration: BoxDecoration(
+                                                color: c.primary,
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: c.surface,
+                                                  width: 1.5,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(
+                              height: largeText ? 54 : 44,
+                              child: ListView.separated(
+                                padding: EdgeInsets.fromLTRB(
+                                  horizontalPadding,
+                                  0,
+                                  horizontalPadding,
+                                  10,
+                                ),
+                                scrollDirection: Axis.horizontal,
+                                itemCount: _categories.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (context, index) {
+                                  final item = _categories[index];
+                                  final selected = _category == item;
+                                  return ChoiceChip(
+                                    avatar: item == 'Semua'
+                                        ? null
+                                        : Icon(
+                                            reportCategoryIcon(item),
+                                            size: 15,
+                                            color: selected
+                                                ? c.primary
+                                                : c.textSecondary,
+                                          ),
+                                    label: Text(item),
+                                    selected: selected,
+                                    onSelected: (_) =>
+                                        setState(() => _category = item),
+                                    showCheckmark: false,
+                                    selectedColor: c.primarySoft,
+                                    backgroundColor: c.surfaceSubtle,
+                                    side: BorderSide(
+                                      color: selected
+                                          ? c.primary
+                                          : Colors.transparent,
+                                    ),
+                                    labelStyle: TextStyle(
+                                      color: selected
+                                          ? c.primary
+                                          : c.textSecondary,
+                                      fontWeight: selected
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                      fontSize: 12,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
                         ),
-                      );
-                    },
+                      ),
+                    ),
                   ),
-                ),
-            ],
-          ),
+                  SliverToBoxAdapter(
+                    child: _centered(
+                      maxWidth: contentMaxWidth,
+                      padding: EdgeInsets.fromLTRB(
+                        horizontalPadding,
+                        12,
+                        horizontalPadding,
+                        4,
+                      ),
+                      child: widget.isGuest
+                          ? _GuestModeBannerCard(
+                              onLoginTap: widget.onRequestLogin,
+                            )
+                          : _ForumComposerCard(
+                              user: widget.user,
+                              onTap: widget.onOpenCreateReport,
+                            ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: _centered(
+                      maxWidth: contentMaxWidth,
+                      padding: EdgeInsets.fromLTRB(
+                        horizontalPadding,
+                        8,
+                        horizontalPadding,
+                        6,
+                      ),
+                      child: _ForumSortBar(
+                        selectedSort: _sort,
+                        resultCount: reports.length,
+                        onSelectSort: _selectSort,
+                      ),
+                    ),
+                  ),
+                  if (_hasActiveStatusFilter)
+                    SliverToBoxAdapter(
+                      child: _centered(
+                        maxWidth: contentMaxWidth,
+                        padding: EdgeInsets.fromLTRB(
+                          horizontalPadding,
+                          2,
+                          horizontalPadding,
+                          6,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              InputChip(
+                                avatar: Icon(
+                                  Icons.filter_alt_outlined,
+                                  size: 15,
+                                  color: c.primary,
+                                ),
+                                label: Text('Status: $_status'),
+                                onDeleted: () =>
+                                    setState(() => _status = 'Semua status'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_isRefreshing ||
+                      (store.isLoadingReports && reports.isEmpty))
+                    if (isTwoColumn)
+                      SliverList.builder(
+                        itemCount: 2,
+                        itemBuilder: (context, rowIndex) {
+                          final firstIndex = rowIndex * 2;
+                          return _centered(
+                            maxWidth: contentMaxWidth,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: horizontalPadding,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: ReportCardSkeleton(
+                                    showMedia: firstIndex == 0,
+                                  ),
+                                ),
+                                const SizedBox(width: 16),
+                                const Expanded(
+                                  child: ReportCardSkeleton(showMedia: false),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      )
+                    else
+                      SliverList.builder(
+                        itemCount: 3,
+                        itemBuilder: (context, index) => _centered(
+                          maxWidth: contentMaxWidth,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: horizontalPadding,
+                          ),
+                          child: ReportCardSkeleton(showMedia: index == 0),
+                        ),
+                      )
+                  else if (store.reportsSyncError != null && reports.isEmpty)
+                    SliverToBoxAdapter(
+                      child: _centered(
+                        maxWidth: contentMaxWidth,
+                        padding: EdgeInsets.fromLTRB(
+                          horizontalPadding,
+                          16,
+                          horizontalPadding,
+                          32,
+                        ),
+                        child: EmptyStateView(
+                          key: const ValueKey('reports-sync-error-view'),
+                          icon: Icons.cloud_off_rounded,
+                          title: 'Laporan belum dapat dimuat',
+                          message: store.reportsSyncError!,
+                          actionLabel: 'Coba Lagi',
+                          onAction: () => _handleRefresh(),
+                        ),
+                      ),
+                    )
+                  else if (reports.isEmpty)
+                    SliverToBoxAdapter(
+                      child: _centered(
+                        maxWidth: contentMaxWidth,
+                        padding: EdgeInsets.fromLTRB(
+                          horizontalPadding,
+                          24,
+                          horizontalPadding,
+                          36,
+                        ),
+                        child: EmptyStateView(
+                          icon: Icons.search_off_rounded,
+                          title: 'Tidak ada laporan ditemukan',
+                          message: _hasAnyFilter
+                              ? 'Ubah kata kunci, kategori, atau filter status.'
+                              : widget.isGuest
+                              ? 'Masuk untuk mulai melaporkan kondisi sekitar.'
+                              : 'Jadilah warga pertama yang melaporkan kondisi sekitar.',
+                          actionLabel: _hasAnyFilter
+                              ? 'Reset Filter'
+                              : widget.isGuest
+                              ? 'Masuk'
+                              : 'Buat Laporan',
+                          onAction: _hasAnyFilter
+                              ? () => setState(() {
+                                  _searchController.clear();
+                                  _category = 'Semua';
+                                  _status = 'Semua status';
+                                  _sort = 'Terbaru';
+                                })
+                              : widget.isGuest
+                              ? widget.onRequestLogin
+                              : widget.onOpenCreateReport,
+                        ),
+                      ),
+                    )
+                  else if (isTwoColumn)
+                    SliverPadding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 32),
+                      sliver: SliverList.builder(
+                        itemCount: (reports.length + 1) ~/ 2,
+                        itemBuilder: (context, rowIndex) {
+                          final leftIndex = rowIndex * 2;
+                          final rightIndex = leftIndex + 1;
+                          return _centered(
+                            maxWidth: contentMaxWidth,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: horizontalPadding,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: _buildReportCard(reports[leftIndex]),
+                                ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: rightIndex < reports.length
+                                      ? _buildReportCard(reports[rightIndex])
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 32),
+                      sliver: SliverList.builder(
+                        itemCount: reports.length,
+                        itemBuilder: (context, index) => _centered(
+                          maxWidth: contentMaxWidth,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: horizontalPadding,
+                          ),
+                          child: _buildReportCard(reports[index]),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
         );
       },
     );
   }
 
   Future<void> _handleRefresh() async {
+    if (_isRefreshing) return;
     setState(() => _isRefreshing = true);
-    await Future<void>.delayed(const Duration(milliseconds: 420));
-    if (mounted) {
-      setState(() => _isRefreshing = false);
+    try {
+      await widget.store.refreshReports();
+    } finally {
+      if (mounted) {
+        setState(() => _isRefreshing = false);
+      }
     }
   }
 
@@ -1460,209 +1709,232 @@ class _CitizenMapTabState extends State<_CitizenMapTab> {
       builder: (context, _) {
         final reports = widget.store.reports;
 
-        return Stack(
-          children: [
-            RepaintBoundary(
-              child: FlutterMap(
-                mapController: _mapController,
-                options: MapOptions(
-                  initialCenter: const LatLng(-6.9147, 107.6098),
-                  initialZoom: 14,
-                  onPositionChanged: (position, hasGesture) {
-                    if (hasGesture && !_showSearchInArea) {
-                      setState(() => _showSearchInArea = true);
-                    }
-                  },
-                ),
-                children: [
-                  TileLayer(
-                    urlTemplate: EnvConfig.osmTileUrl,
-                    userAgentPackageName: 'com.example.mmp_project',
-                    panBuffer: 0,
-                    keepBuffer: 2,
-                    maxNativeZoom: 19,
-                  ),
-                  MarkerLayer(
-                    markers: reports
-                        .map(
-                          (report) => Marker(
-                            key: ValueKey('citizen-map-marker-${report.id}'),
-                            point: LatLng(report.latitude, report.longitude),
-                            width: 48,
-                            height: 48,
-                            alignment: Alignment.topCenter,
-                            child: Semantics(
-                              button: true,
-                              label:
-                                  'Laporan ${report.title}, status ${report.status.label}',
-                              child: GestureDetector(
-                                onTap: () =>
-                                    _showReportBottomSheet(context, report),
-                                child: Stack(
-                                  alignment: Alignment.topCenter,
-                                  children: [
-                                    Icon(
-                                      Icons.location_on_rounded,
-                                      color: report.status.color,
-                                      size: 42,
-                                    ),
-                                    Positioned(
-                                      top: 7,
-                                      child: Container(
-                                        width: 18,
-                                        height: 18,
-                                        decoration: const BoxDecoration(
-                                          color: Colors.white,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: Icon(
-                                          reportCategoryIcon(report.category),
-                                          size: 12,
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide =
+                constraints.maxWidth >= KotaKuLayout.expandedMinWidth;
+            final margin = isWide ? 24.0 : 16.0;
+
+            return Stack(
+              children: [
+                RepaintBoundary(
+                  child: FlutterMap(
+                    mapController: _mapController,
+                    options: MapOptions(
+                      initialCenter: const LatLng(-6.9147, 107.6098),
+                      initialZoom: 14,
+                      onPositionChanged: (position, hasGesture) {
+                        if (hasGesture && !_showSearchInArea) {
+                          setState(() => _showSearchInArea = true);
+                        }
+                      },
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate: EnvConfig.osmTileUrl,
+                        userAgentPackageName: 'com.example.mmp_project',
+                        panBuffer: 0,
+                        keepBuffer: 2,
+                        maxNativeZoom: 19,
+                      ),
+                      MarkerLayer(
+                        markers: reports
+                            .map(
+                              (report) => Marker(
+                                key: ValueKey('citizen-map-marker-${report.id}'),
+                                point: LatLng(report.latitude, report.longitude),
+                                width: 48,
+                                height: 48,
+                                alignment: Alignment.topCenter,
+                                child: Semantics(
+                                  button: true,
+                                  label:
+                                      'Laporan ${report.title}, status ${report.status.label}',
+                                  child: GestureDetector(
+                                    onTap: () =>
+                                        _showReportBottomSheet(context, report),
+                                    child: Stack(
+                                      alignment: Alignment.topCenter,
+                                      children: [
+                                        Icon(
+                                          Icons.location_on_rounded,
                                           color: report.status.color,
+                                          size: 42,
                                         ),
-                                      ),
+                                        Positioned(
+                                          top: 7,
+                                          child: Container(
+                                            width: 18,
+                                            height: 18,
+                                            decoration: const BoxDecoration(
+                                              color: Colors.white,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: Icon(
+                                              reportCategoryIcon(
+                                                report.category,
+                                              ),
+                                              size: 12,
+                                              color: report.status.color,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ],
+                                  ),
                                 ),
                               ),
-                            ),
+                            )
+                            .toList(),
+                      ),
+                      RichAttributionWidget(
+                        attributions: [
+                          TextSourceAttribution(
+                            '© OpenStreetMap contributors',
+                            onTap: () {},
                           ),
-                        )
-                        .toList(),
-                  ),
-                  RichAttributionWidget(
-                    attributions: [
-                      TextSourceAttribution(
-                        '© OpenStreetMap contributors',
-                        onTap: () {},
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
+                ),
 
-            // Floating Nominatim search bar overlay at top
-            Positioned(
-              top: 12,
-              left: 16,
-              right: 16,
-              child: Card(
-                elevation: 2,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.search_rounded),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _searchController,
-                          textInputAction: TextInputAction.search,
-                          decoration: InputDecoration(
-                            hintText: 'Cari alamat atau lokasi...',
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 12,
-                            ),
-                            suffixIcon: _isSearchingAddress
-                                ? const Padding(
-                                    padding: EdgeInsets.all(12),
-                                    child: SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
+                // Floating Nominatim search bar overlay at top
+                Positioned(
+                  top: 12,
+                  left: margin,
+                  right: margin,
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: Card(
+                        elevation: 2,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.search_rounded),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: _searchController,
+                                  textInputAction: TextInputAction.search,
+                                  decoration: InputDecoration(
+                                    hintText: 'Cari alamat atau lokasi...',
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      vertical: 12,
                                     ),
-                                  )
-                                : null,
+                                    suffixIcon: _isSearchingAddress
+                                        ? const Padding(
+                                            padding: EdgeInsets.all(12),
+                                            child: SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                  onSubmitted: _searchAddress,
+                                ),
+                              ),
+                            ],
                           ),
-                          onSubmitted: _searchAddress,
                         ),
                       ),
+                    ),
+                  ),
+                ),
+
+                // Top center floating "Cari di area ini" pill button
+                if (_showSearchInArea)
+                  Positioned(
+                    top: 72,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: c.surface,
+                          foregroundColor: c.primary,
+                          side: BorderSide(color: c.border, width: 1),
+                          elevation: 2,
+                        ),
+                        onPressed: () {
+                          setState(() => _showSearchInArea = false);
+                        },
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: const Text('Cari di area ini'),
+                      ),
+                    ),
+                  ),
+
+                // Bottom right compass & location action buttons
+                Positioned(
+                  right: margin,
+                  bottom: margin,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FloatingActionButton.small(
+                        heroTag: 'map-compass',
+                        backgroundColor: c.surface,
+                        foregroundColor: c.textPrimary,
+                        onPressed: () {
+                          _mapController.rotate(0);
+                        },
+                        child: const Icon(Icons.explore_outlined),
+                      ),
+                      const SizedBox(height: 8),
+                      FloatingActionButton(
+                        heroTag: 'map-my-location',
+                        backgroundColor: c.primary,
+                        foregroundColor: c.onPrimary,
+                        onPressed: () async {
+                          try {
+                            final pos = await Geolocator.getCurrentPosition();
+                            _mapController.move(
+                              LatLng(pos.latitude, pos.longitude),
+                              16,
+                            );
+                          } catch (_) {
+                            _mapController.move(
+                              const LatLng(-6.9147, 107.6098),
+                              15,
+                            );
+                          }
+                        },
+                        child: const Icon(Icons.my_location_rounded),
+                      ),
                     ],
                   ),
                 ),
-              ),
-            ),
 
-            // Top center floating "Cari di area ini" pill button
-            if (_showSearchInArea)
-              Positioned(
-                top: 72,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: c.surface,
-                      foregroundColor: c.primary,
-                      side: BorderSide(color: c.border, width: 1),
-                      elevation: 2,
+                if (reports.isEmpty)
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Text(
+                            widget.store.isLoadingReports
+                                ? 'Memuat laporan di peta...'
+                                : 'Belum ada laporan di peta.',
+                          ),
+                        ),
+                      ),
                     ),
-                    onPressed: () {
-                      setState(() => _showSearchInArea = false);
-                    },
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: const Text('Cari di area ini'),
                   ),
-                ),
-              ),
-
-            // Bottom right compass & location action buttons
-            Positioned(
-              right: 16,
-              bottom: 16,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FloatingActionButton.small(
-                    heroTag: 'map-compass',
-                    backgroundColor: c.surface,
-                    foregroundColor: c.textPrimary,
-                    onPressed: () {
-                      _mapController.rotate(0);
-                    },
-                    child: const Icon(Icons.explore_outlined),
-                  ),
-                  const SizedBox(height: 8),
-                  FloatingActionButton(
-                    heroTag: 'map-my-location',
-                    backgroundColor: c.primary,
-                    foregroundColor: c.onPrimary,
-                    onPressed: () async {
-                      try {
-                        final pos = await Geolocator.getCurrentPosition();
-                        _mapController.move(
-                          LatLng(pos.latitude, pos.longitude),
-                          16,
-                        );
-                      } catch (_) {
-                        _mapController.move(
-                          const LatLng(-6.9147, 107.6098),
-                          15,
-                        );
-                      }
-                    },
-                    child: const Icon(Icons.my_location_rounded),
-                  ),
-                ],
-              ),
-            ),
-
-            if (reports.isEmpty)
-              const Center(
-                child: Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(14),
-                    child: Text('Belum ada laporan di peta.'),
-                  ),
-                ),
-              ),
-          ],
+              ],
+            );
+          },
         );
       },
     );
@@ -1672,6 +1944,7 @@ class _CitizenMapTabState extends State<_CitizenMapTab> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (context) {
         final c = KotaKuColors.of(context);
         return DraggableScrollableSheet(
@@ -1788,12 +2061,19 @@ class _ProfileTabState extends State<_ProfileTab> {
     final c = KotaKuColors.of(context);
     final user = widget.user;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
-      children: [
-        Card(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final isWide = availableWidth >= 720;
+        final scaledText = MediaQuery.textScalerOf(context).scale(14);
+        final isTwoColumn = availableWidth >= 760 && scaledText < 24;
+        final horizontalPadding = isWide ? 24.0 : 16.0;
+
+        final headerCard = Card(
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: EdgeInsets.all(isWide ? 18 : 14),
             child: Row(
               children: [
                 AuthorAvatar(
@@ -1867,188 +2147,259 @@ class _ProfileTabState extends State<_ProfileTab> {
               ],
             ),
           ),
-        ),
-        const SizedBox(height: 10),
-        ListenableBuilder(
-          listenable: widget.store,
-          builder: (context, _) {
-            final myReports = widget.store.myReports;
-            final totalVotes = myReports.fold(0, (sum, r) => sum + r.votes);
-            final earnedBadges = <(IconData, String)>[
-              if (myReports.isNotEmpty)
-                (Icons.workspace_premium_rounded, 'Pelapor Aktif'),
-              if (myReports.any((r) => r.category == 'Jalan'))
-                (Icons.shield_moon_outlined, 'Penjaga Jalan'),
-              if (user.points >= 50 || totalVotes >= 10)
-                (Icons.favorite_outline_rounded, 'Warga Peduli'),
-            ];
-            return Column(
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 14,
-                      horizontal: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _ProfileStat(
-                            label: 'Laporan',
-                            value: '${myReports.length}',
-                          ),
-                        ),
-                        Container(width: 1, height: 36, color: c.border),
-                        Expanded(
-                          child: _ProfileStat(
-                            label: 'Dukungan',
-                            value: '$totalVotes',
-                          ),
-                        ),
-                        Container(width: 1, height: 36, color: c.border),
-                        Expanded(
-                          child: _ProfileStat(
-                            label: 'Poin',
-                            value: '${user.points}',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
+        );
 
-                // Contributor Badges Row
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
+        final logoutSection = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _SectionTitle('Akun'),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    key: const ValueKey('citizen-logout-button'),
+                    leading: Icon(Icons.logout_rounded, color: c.danger),
+                    title: Text(
+                      'Keluar',
+                      style: TextStyle(
+                        color: c.danger,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: c.danger,
+                    ),
+                    onTap: _confirmLogout,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+
+        return ListView(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            isWide ? 20 : 14,
+            horizontalPadding,
+            30,
+          ),
+          children: [
+            KotaKuPageContainer(
+              maxWidth: 780,
+              child: ListenableBuilder(
+                listenable: widget.store,
+                builder: (context, _) {
+                  final myReports = widget.store.myReports;
+                  final totalVotes = myReports.fold(
+                    0,
+                    (sum, r) => sum + r.votes,
+                  );
+                  final earnedBadges = <(IconData, String)>[
+                    if (myReports.isNotEmpty)
+                      (Icons.workspace_premium_rounded, 'Pelapor Aktif'),
+                    if (myReports.any((r) => r.category == 'Jalan'))
+                      (Icons.shield_moon_outlined, 'Penjaga Jalan'),
+                    if (user.points >= 50 || totalVotes >= 10)
+                      (Icons.favorite_outline_rounded, 'Warga Peduli'),
+                  ];
+
+                  final statsCard = Card(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 14,
+                        horizontal: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _ProfileStat(
+                              label: 'Laporan',
+                              value: '${myReports.length}',
+                            ),
+                          ),
+                          Container(width: 1, height: 36, color: c.border),
+                          Expanded(
+                            child: _ProfileStat(
+                              label: 'Dukungan',
+                              value: '$totalVotes',
+                            ),
+                          ),
+                          Container(width: 1, height: 36, color: c.border),
+                          Expanded(
+                            child: _ProfileStat(
+                              label: 'Poin',
+                              value: '${user.points}',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+
+                  final badgesCard = Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Lencana Kontributor',
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          if (earnedBadges.isEmpty)
+                            Text(
+                              'Kirim laporan pertama Anda untuk mendapatkan lencana kontributor.',
+                              style: TextStyle(
+                                color: c.textMuted,
+                                fontSize: 13,
+                              ),
+                            )
+                          else
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                for (final (icon, label) in earnedBadges)
+                                  _BadgeChip(icon: icon, label: label),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+
+                  final menuCard = Card(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Lencana Kontributor',
-                          style: TextStyle(
-                            color: c.textSecondary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                        ListTile(
+                          key: const ValueKey('citizen-my-reports-button'),
+                          leading: Icon(
+                            Icons.assignment_outlined,
+                            color: c.primary,
+                          ),
+                          title: const Text('Laporanku'),
+                          subtitle: Text(
+                            '${myReports.length} laporan yang Anda kirim',
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => MyReportsPage(
+                                store: widget.store,
+                                currentUser: user,
+                                authStore: widget.authStore,
+                              ),
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        if (earnedBadges.isEmpty)
-                          Text(
-                            'Kirim laporan pertama Anda untuk mendapatkan lencana kontributor.',
-                            style: TextStyle(
-                              color: c.textMuted,
-                              fontSize: 13,
-                            ),
-                          )
-                        else
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: [
-                              for (final (icon, label) in earnedBadges)
-                                _BadgeChip(icon: icon, label: label),
-                            ],
+                        const Divider(height: 1, indent: 56),
+                        ListTile(
+                          leading: Icon(
+                            Icons.notifications_none_rounded,
+                            color: c.primary,
                           ),
+                          title: const Text('Notifikasi'),
+                          subtitle: Text(
+                            '${widget.store.unreadNotificationCountForRole(user.role, userId: user.id)} belum dibaca',
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => NotificationPage(
+                                store: widget.store,
+                                currentUser: user,
+                                authStore: widget.authStore,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 56),
+                        ListTile(
+                          leading: Icon(
+                            Icons.settings_outlined,
+                            color: c.primary,
+                          ),
+                          title: const Text('Pengaturan'),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => SettingsPage(
+                                store: widget.store,
+                                themeMode: widget.themeMode,
+                                onThemeModeChanged: widget.onThemeModeChanged,
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Column(
+                  );
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      ListTile(
-                        key: const ValueKey('citizen-my-reports-button'),
-                        leading: Icon(Icons.assignment_outlined, color: c.primary),
-                        title: const Text('Laporanku'),
-                        subtitle: Text(
-                          '${myReports.length} laporan yang Anda kirim',
-                        ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => MyReportsPage(
-                              store: widget.store,
-                              currentUser: user,
-                              authStore: widget.authStore,
+                      headerCard,
+                      SizedBox(height: isTwoColumn ? 14 : 10),
+                      if (isTwoColumn)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 5,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  statsCard,
+                                  const SizedBox(height: 12),
+                                  badgesCard,
+                                ],
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
-                      const Divider(height: 1, indent: 56),
-                      ListTile(
-                        leading: Icon(
-                          Icons.notifications_none_rounded,
-                          color: c.primary,
-                        ),
-                        title: const Text('Notifikasi'),
-                        subtitle: Text(
-                          '${widget.store.unreadNotificationCountForRole(user.role, userId: user.id)} belum dibaca',
-                        ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => NotificationPage(
-                              store: widget.store,
-                              currentUser: user,
-                              authStore: widget.authStore,
+                            const SizedBox(width: 16),
+                            Expanded(
+                              flex: 6,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  menuCard,
+                                  const SizedBox(height: 16),
+                                  logoutSection,
+                                ],
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
-                      const Divider(height: 1, indent: 56),
-                      ListTile(
-                        leading: Icon(Icons.settings_outlined, color: c.primary),
-                        title: const Text('Pengaturan'),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => SettingsPage(
-                              store: widget.store,
-                              themeMode: widget.themeMode,
-                              onThemeModeChanged: widget.onThemeModeChanged,
-                            ),
-                          ),
+                          ],
+                        )
+                      else ...[
+                        statsCard,
+                        const SizedBox(height: 10),
+                        badgesCard,
+                        const SizedBox(height: 12),
+                        menuCard,
+                        const SizedBox(height: KotaKuLayout.sectionGap),
+                        logoutSection,
+                      ],
+                      const SizedBox(height: 18),
+                      Center(
+                        child: Text(
+                          'KotaKu Lapor · Data Peta © OpenStreetMap',
+                          style: TextStyle(color: c.textMuted, fontSize: 12),
                         ),
                       ),
                     ],
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: KotaKuLayout.sectionGap),
-        const _SectionTitle('Akun'),
-        Card(
-          child: Column(
-            children: [
-              ListTile(
-                key: const ValueKey('citizen-logout-button'),
-                leading: Icon(Icons.logout_rounded, color: c.danger),
-                title: Text(
-                  'Keluar',
-                  style: TextStyle(
-                    color: c.danger,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                trailing: Icon(Icons.chevron_right_rounded, color: c.danger),
-                onTap: _confirmLogout,
+                  );
+                },
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-        Center(
-          child: Text(
-            'KotaKu Lapor · Data Peta © OpenStreetMap',
-            style: TextStyle(color: c.textMuted, fontSize: 12),
-          ),
-        ),
-      ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -2069,6 +2420,9 @@ class _ProfileStat extends StatelessWidget {
       children: [
         Text(
           value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
           style: TextStyle(
             color: c.textPrimary,
             fontSize: 18,
@@ -2079,6 +2433,9 @@ class _ProfileStat extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12, color: c.textMuted),
         ),
       ],

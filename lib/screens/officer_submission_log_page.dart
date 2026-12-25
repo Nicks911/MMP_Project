@@ -25,67 +25,105 @@ class OfficerSubmissionLogPage extends StatelessWidget {
         title: const Text('Detail Log Pengiriman'),
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: c.primarySoft,
-                borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
-                border: Border.all(color: c.primary.withValues(alpha: 0.3)),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 840;
+            final horizontalPad = isWide ? 24.0 : 16.0;
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPad,
+                16,
+                horizontalPad,
+                24,
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.check_circle_outline_rounded,
-                    color: c.primary,
-                    size: 22,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Bukti & Laporan Berhasil Dikirim ke Operator',
-                          style: TextStyle(
-                            color: c.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+              child: Center(
+                heightFactor: 1.0,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1040),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: c.primarySoft,
+                          borderRadius: BorderRadius.circular(
+                            KotaKuLayout.radiusCard,
+                          ),
+                          border: Border.all(
+                            color: c.primary.withValues(alpha: 0.3),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Data di bawah ini tercatat sebagai log pengiriman '
-                          'resmi untuk diverifikasi Operator. Status publik '
-                          'laporan hanya diperbarui oleh Operator.',
-                          style: TextStyle(
-                            color: c.textSecondary,
-                            fontSize: 12,
-                            height: 1.4,
-                          ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.check_circle_outline_rounded,
+                              color: c.primary,
+                              size: 22,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Bukti & Laporan Berhasil Dikirim ke Operator',
+                                    style: TextStyle(
+                                      color: c.textPrimary,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Data di bawah ini tercatat sebagai log pengiriman '
+                                    'resmi untuk diverifikasi Operator. Status publik '
+                                    'laporan hanya diperbarui oleh Operator.',
+                                    style: TextStyle(
+                                      color: c.textSecondary,
+                                      fontSize: 12,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 14),
+                      OfficerSubmissionLogCard(
+                        report: report,
+                        assignment: assignment,
+                      ),
+                      const SizedBox(height: 16),
+                      if (constraints.maxWidth >= 600)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: FilledButton.icon(
+                            key: const ValueKey('officer-log-done-button'),
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: const Icon(
+                              Icons.arrow_back_rounded,
+                              size: 18,
+                            ),
+                            label: const Text('Kembali ke Detail Tugas'),
+                          ),
+                        )
+                      else
+                        FilledButton.icon(
+                          key: const ValueKey('officer-log-done-button'),
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                          label: const Text('Kembali ke Detail Tugas'),
+                        ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: 14),
-            OfficerSubmissionLogCard(
-              report: report,
-              assignment: assignment,
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              key: const ValueKey('officer-log-done-button'),
-              onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Icons.arrow_back_rounded, size: 18),
-              label: const Text('Kembali ke Detail Tugas'),
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -109,76 +147,94 @@ class OfficerSubmissionLogCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
     final submittedAt = assignment.submittedAt;
+    final fieldRows = <Widget>[
+      _LogFieldRow(
+        icon: Icons.assignment_outlined,
+        label: 'Nama Laporan',
+        value: report.title,
+      ),
+      _LogFieldRow(
+        icon: Icons.location_on_outlined,
+        label: 'Jalan Laporan',
+        value: report.address,
+      ),
+      _LogFieldRow(
+        icon: Icons.badge_outlined,
+        label: 'Nama Petugas',
+        value: assignment.officerName,
+      ),
+      _LogFieldRow(
+        icon: Icons.schedule_rounded,
+        label: 'Tanggal & Waktu Pengiriman',
+        value: submittedAt != null ? formatLogDateTime(submittedAt) : '-',
+      ),
+      if (assignment.outcome != null)
+        _LogFieldRow(
+          icon: Icons.fact_check_outlined,
+          label: 'Hasil Penanganan',
+          value: assignment.outcome!.label,
+        ),
+      _LogFieldRow(
+        icon: Icons.notes_rounded,
+        label: 'Catatan Penanganan',
+        value: assignment.officerNote.isEmpty
+            ? 'Tidak ada catatan.'
+            : assignment.officerNote,
+      ),
+    ];
 
     return Card(
       key: const ValueKey('officer-submission-log-card'),
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isTwoColumn = constraints.maxWidth >= 860;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    'Laporan Hasil Terkirim',
-                    style: TextStyle(
-                      color: c.textPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Laporan Hasil Terkirim',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                  ),
+                    AssignmentStatusBadge(status: assignment.status),
+                  ],
                 ),
-                AssignmentStatusBadge(status: assignment.status),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Divider(height: 1, color: c.border),
-            const SizedBox(height: 12),
-            _LogFieldRow(
-              icon: Icons.assignment_outlined,
-              label: 'Nama Laporan',
-              value: report.title,
-            ),
-            const SizedBox(height: 10),
-            _LogFieldRow(
-              icon: Icons.location_on_outlined,
-              label: 'Jalan Laporan',
-              value: report.address,
-            ),
-            const SizedBox(height: 10),
-            _LogFieldRow(
-              icon: Icons.badge_outlined,
-              label: 'Nama Petugas',
-              value: assignment.officerName,
-            ),
-            const SizedBox(height: 10),
-            _LogFieldRow(
-              icon: Icons.schedule_rounded,
-              label: 'Tanggal & Waktu Pengiriman',
-              value: submittedAt != null
-                  ? formatLogDateTime(submittedAt)
-                  : '-',
-            ),
-            if (assignment.outcome != null) ...[
-              const SizedBox(height: 10),
-              _LogFieldRow(
-                icon: Icons.fact_check_outlined,
-                label: 'Hasil Penanganan',
-                value: assignment.outcome!.label,
-              ),
-            ],
-            const SizedBox(height: 10),
-            _LogFieldRow(
-              icon: Icons.notes_rounded,
-              label: 'Catatan Penanganan',
-              value: assignment.officerNote.isEmpty
-                  ? 'Tidak ada catatan.'
-                  : assignment.officerNote,
-            ),
-            const SizedBox(height: 12),
-            Divider(height: 1, color: c.border),
-            const SizedBox(height: 12),
+                const SizedBox(height: 12),
+                Divider(height: 1, color: c.border),
+                const SizedBox(height: 12),
+                if (!isTwoColumn)
+                  for (var i = 0; i < fieldRows.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 10),
+                    fieldRows[i],
+                  ]
+                else
+                  for (var i = 0; i < fieldRows.length; i += 2) ...[
+                    if (i > 0) const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: fieldRows[i]),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: i + 1 < fieldRows.length
+                              ? fieldRows[i + 1]
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
+                  ],
+                const SizedBox(height: 12),
+                Divider(height: 1, color: c.border),
+                const SizedBox(height: 12),
             Row(
               children: [
                 Icon(Icons.photo_library_outlined, size: 16, color: c.textMuted),
@@ -261,7 +317,9 @@ class OfficerSubmissionLogCard extends StatelessWidget {
                   },
                 ),
               ),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );

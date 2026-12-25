@@ -297,210 +297,230 @@ class _LoginPageState extends State<LoginPage> {
     return Scaffold(
       resizeToAvoidBottomInset: true,
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
-              KotaKuLayout.screenPaddingX,
-              32,
-              KotaKuLayout.screenPaddingX,
-              32,
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const AuthBrandHeader(
-                    title: 'Masuk',
-                    subtitle: 'Gunakan email dan kata sandi akun terdaftar.',
-                  ),
-                  const SizedBox(height: KotaKuLayout.sectionGap),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: AbsorbPointer(
-                        absorbing: _isBusy,
-                        child: Form(
-                          key: _formKey,
-                          autovalidateMode: _hasAttemptedSubmit
-                              ? AutovalidateMode.onUserInteraction
-                              : AutovalidateMode.disabled,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              TextFormField(
-                                key: const ValueKey('login-email-input'),
-                                controller: _emailController,
-                                maxLength: AuthValidator.maxEmailLength,
-                                keyboardType: TextInputType.emailAddress,
-                                textInputAction: TextInputAction.next,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                decoration: const InputDecoration(
-                                  labelText: 'Email',
-                                  hintText: 'nama@kotaku.id',
-                                  prefixIcon: Icon(Icons.email_outlined),
-                                  counterText: '',
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 680;
+            final formCardContent = _buildLoginForm(
+              c,
+              isLockedOut: isLockedOut,
+              lockoutSeconds: lockoutSeconds,
+            );
+
+            return Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  isWide ? 24 : KotaKuLayout.screenPaddingX,
+                  isWide ? 40 : 32,
+                  isWide ? 24 : KotaKuLayout.screenPaddingX,
+                  isWide ? 40 : 32,
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: isWide ? 460 : 440),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (isWide)
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const AuthBrandHeader(
+                                  title: 'Masuk',
+                                  subtitle:
+                                      'Gunakan email dan kata sandi akun terdaftar.',
                                 ),
-                                validator: AuthValidator.validateEmail,
-                              ),
-                              const SizedBox(height: 12),
-                              TextFormField(
-                                key: const ValueKey('login-password-input'),
-                                controller: _passwordController,
-                                focusNode: _passwordFocusNode,
-                                maxLength: AuthValidator.maxPasswordLength,
-                                keyboardType: TextInputType.visiblePassword,
-                                obscureText: _obscurePassword,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                textInputAction: TextInputAction.done,
-                                onFieldSubmitted: (_) {
-                                  if (!isLockedOut && !_isBusy) _submit();
-                                },
-                                decoration: InputDecoration(
-                                  labelText: 'Kata Sandi',
-                                  hintText: 'Minimal 8 karakter',
-                                  counterText: '',
-                                  prefixIcon: const Icon(
-                                    Icons.lock_outline_rounded,
-                                  ),
-                                  suffixIcon: IconButton(
-                                    focusNode: _togglePasswordFocusNode,
-                                    tooltip: _obscurePassword
-                                        ? 'Tampilkan kata sandi'
-                                        : 'Sembunyikan kata sandi',
-                                    onPressed: _toggleObscurePassword,
-                                    icon: Icon(
-                                      _obscurePassword
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                    ),
-                                  ),
-                                ),
-                                validator: AuthValidator.validateLoginPassword,
-                              ),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton(
-                                  onPressed: _showForgotPasswordDialog,
-                                  child: const Text('Lupa kata sandi?'),
-                                ),
-                              ),
-                              if (isLockedOut) ...[
-                                const SizedBox(height: 6),
-                                AuthStatusBanner(
-                                  key: const ValueKey('auth-lockout-banner'),
-                                  icon: Icons.timer_outlined,
-                                  color: c.warningFg,
-                                  backgroundColor: c.warningBg,
-                                  message:
-                                      'Akses login dikunci sementara selama '
-                                      '$lockoutSeconds detik karena terlalu '
-                                      'banyak percobaan gagal.',
-                                ),
-                              ] else if (_errorMessage != null) ...[
-                                const SizedBox(height: 6),
-                                AuthStatusBanner.error(
-                                  key: const ValueKey('auth-error-banner'),
-                                  icon:
-                                      _errorStatus ==
-                                          AuthStatus.accountSuspended
-                                      ? Icons.block_rounded
-                                      : Icons.error_outline_rounded,
-                                  message: _errorMessage!,
-                                ),
+                                const SizedBox(height: KotaKuLayout.sectionGap),
+                                formCardContent,
                               ],
-                              const SizedBox(height: 14),
-                              FilledButton(
-                                key: const ValueKey('login-submit-button'),
-                                onPressed:
-                                    (isLockedOut || _isBusy) ? null : _submit,
-                                child: _submitting
-                                    ? SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: c.onPrimary,
-                                        ),
-                                      )
-                                    : Text(
-                                        isLockedOut
-                                            ? 'Tunggu $lockoutSeconds dtk'
-                                            : 'Masuk',
-                                      ),
-                              ),
-                              const SizedBox(height: 12),
-                              GoogleAuthSection(
-                                buttonKey: const ValueKey(
-                                  'login-google-button',
-                                ),
-                                label: 'Masuk dengan Google',
-                                isLoading: _googleSubmitting,
-                                onPressed: (isLockedOut || _isBusy)
-                                    ? null
-                                    : _submitGoogle,
-                              ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    'Belum punya akun?',
-                                    style: TextStyle(
-                                      color: c.textSecondary,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  TextButton(
-                                    key: const ValueKey('open-register-button'),
-                                    onPressed: _openRegisterPage,
-                                    child: const Text('Daftar Akun'),
-                                  ),
-                                ],
-                              ),
-                              if (widget.onContinueAsGuest != null) ...[
-                                const SizedBox(height: 2),
-                                TextButton.icon(
-                                  key: const ValueKey(
-                                    'login-continue-guest-button',
-                                  ),
-                                  onPressed: _isBusy
-                                      ? null
-                                      : widget.onContinueAsGuest,
-                                  icon: const Icon(
-                                    Icons.visibility_outlined,
-                                    size: 18,
-                                  ),
-                                  label: const Text('Lanjut sebagai Tamu'),
-                                ),
-                              ],
-                              const SizedBox(height: 4),
-                              const AuthSecurityFooter(),
-                            ],
+                            ),
+                          ),
+                        )
+                      else ...[
+                        const AuthBrandHeader(
+                          title: 'Masuk',
+                          subtitle:
+                              'Gunakan email dan kata sandi akun terdaftar.',
+                        ),
+                        const SizedBox(height: KotaKuLayout.sectionGap),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: formCardContent,
                           ),
                         ),
-                      ),
-                    ),
+                      ],
+                      if (widget.showDemoCredentials) ...[
+                        const SizedBox(height: KotaKuLayout.sectionGap),
+                        DemoCredentialsCard(
+                          key: const ValueKey('demo-credentials-card'),
+                          credentials: demoCredentialPreviews,
+                          onFill: (credential) =>
+                              _fillDemoCredential(credential),
+                          onQuickLogin: (credential) => _fillDemoCredential(
+                            credential,
+                            autoSubmit: true,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                  if (widget.showDemoCredentials) ...[
-                    const SizedBox(height: KotaKuLayout.sectionGap),
-                    DemoCredentialsCard(
-                      key: const ValueKey('demo-credentials-card'),
-                      credentials: demoCredentialPreviews,
-                      onFill: (credential) => _fillDemoCredential(credential),
-                      onQuickLogin: (credential) => _fillDemoCredential(
-                        credential,
-                        autoSubmit: true,
-                      ),
-                    ),
-                  ],
-                ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoginForm(
+    KotaKuColors c, {
+    required bool isLockedOut,
+    required int lockoutSeconds,
+  }) {
+    return AbsorbPointer(
+      absorbing: _isBusy,
+      child: Form(
+        key: _formKey,
+        autovalidateMode: _hasAttemptedSubmit
+            ? AutovalidateMode.onUserInteraction
+            : AutovalidateMode.disabled,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              key: const ValueKey('login-email-input'),
+              controller: _emailController,
+              maxLength: AuthValidator.maxEmailLength,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                hintText: 'nama@kotaku.id',
+                prefixIcon: Icon(Icons.email_outlined),
+                counterText: '',
+              ),
+              validator: AuthValidator.validateEmail,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey('login-password-input'),
+              controller: _passwordController,
+              focusNode: _passwordFocusNode,
+              maxLength: AuthValidator.maxPasswordLength,
+              keyboardType: TextInputType.visiblePassword,
+              obscureText: _obscurePassword,
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) {
+                if (!isLockedOut && !_isBusy) _submit();
+              },
+              decoration: InputDecoration(
+                labelText: 'Kata Sandi',
+                hintText: 'Minimal 8 karakter',
+                counterText: '',
+                prefixIcon: const Icon(Icons.lock_outline_rounded),
+                suffixIcon: IconButton(
+                  focusNode: _togglePasswordFocusNode,
+                  tooltip: _obscurePassword
+                      ? 'Tampilkan kata sandi'
+                      : 'Sembunyikan kata sandi',
+                  onPressed: _toggleObscurePassword,
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                ),
+              ),
+              validator: AuthValidator.validateLoginPassword,
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _showForgotPasswordDialog,
+                child: const Text('Lupa kata sandi?'),
               ),
             ),
-          ),
+            if (isLockedOut) ...[
+              const SizedBox(height: 6),
+              AuthStatusBanner(
+                key: const ValueKey('auth-lockout-banner'),
+                icon: Icons.timer_outlined,
+                color: c.warningFg,
+                backgroundColor: c.warningBg,
+                message:
+                    'Akses login dikunci sementara selama '
+                    '$lockoutSeconds detik karena terlalu '
+                    'banyak percobaan gagal.',
+              ),
+            ] else if (_errorMessage != null) ...[
+              const SizedBox(height: 6),
+              AuthStatusBanner.error(
+                key: const ValueKey('auth-error-banner'),
+                icon: _errorStatus == AuthStatus.accountSuspended
+                    ? Icons.block_rounded
+                    : Icons.error_outline_rounded,
+                message: _errorMessage!,
+              ),
+            ],
+            const SizedBox(height: 14),
+            FilledButton(
+              key: const ValueKey('login-submit-button'),
+              onPressed: (isLockedOut || _isBusy) ? null : _submit,
+              child: _submitting
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: c.onPrimary,
+                      ),
+                    )
+                  : Text(
+                      isLockedOut ? 'Tunggu $lockoutSeconds dtk' : 'Masuk',
+                    ),
+            ),
+            const SizedBox(height: 12),
+            GoogleAuthSection(
+              buttonKey: const ValueKey('login-google-button'),
+              label: 'Masuk dengan Google',
+              isLoading: _googleSubmitting,
+              onPressed: (isLockedOut || _isBusy) ? null : _submitGoogle,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Belum punya akun?',
+                  style: TextStyle(color: c.textSecondary, fontSize: 13),
+                ),
+                TextButton(
+                  key: const ValueKey('open-register-button'),
+                  onPressed: _openRegisterPage,
+                  child: const Text('Daftar Akun'),
+                ),
+              ],
+            ),
+            if (widget.onContinueAsGuest != null) ...[
+              const SizedBox(height: 2),
+              TextButton.icon(
+                key: const ValueKey('login-continue-guest-button'),
+                onPressed: _isBusy ? null : widget.onContinueAsGuest,
+                icon: const Icon(Icons.visibility_outlined, size: 18),
+                label: const Text('Lanjut sebagai Tamu'),
+              ),
+            ],
+            const SizedBox(height: 4),
+            const AuthSecurityFooter(),
+          ],
         ),
       ),
     );

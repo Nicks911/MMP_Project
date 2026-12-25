@@ -20,9 +20,15 @@ const canvas = Color(0xFFF7F9FB);
 const border = Color(0xFFD8E0E8);
 
 class KotaKuApp extends StatefulWidget {
-  const KotaKuApp({super.key, this.authStore, this.useFirebase});
+  const KotaKuApp({
+    super.key,
+    this.authStore,
+    this.citizenStore,
+    this.useFirebase,
+  });
 
   final AuthStore? authStore;
+  final CitizenStore? citizenStore;
   final bool? useFirebase;
 
   @override
@@ -32,7 +38,8 @@ class KotaKuApp extends StatefulWidget {
 class _KotaKuAppState extends State<KotaKuApp> {
   late AuthStore _authStore;
   late bool _ownsAuthStore;
-  late final CitizenStore _citizenStore;
+  late CitizenStore _citizenStore;
+  late bool _ownsCitizenStore;
   final LocalPreferencesService _localPrefs = LocalPreferencesService();
   ThemeMode _themeMode = ThemeMode.system;
   bool _showingLogin = false;
@@ -45,10 +52,13 @@ class _KotaKuAppState extends State<KotaKuApp> {
     _ownsAuthStore = widget.authStore == null;
     _authStore =
         widget.authStore ?? AuthStore(useFirebase: _firebaseEnabled);
-    _citizenStore = CitizenStore(
-      useFirebase: _firebaseEnabled,
-      localPreferences: _localPrefs,
-    );
+    _ownsCitizenStore = widget.citizenStore == null;
+    _citizenStore =
+        widget.citizenStore ??
+        CitizenStore(
+          useFirebase: _firebaseEnabled,
+          localPreferences: _localPrefs,
+        );
     _authStore.addListener(_syncActiveUser);
     _syncActiveUser();
     unawaited(_hydrateLocalPreferences());
@@ -68,6 +78,7 @@ class _KotaKuAppState extends State<KotaKuApp> {
   @override
   void didUpdateWidget(covariant KotaKuApp oldWidget) {
     super.didUpdateWidget(oldWidget);
+    var needsSync = false;
     if (oldWidget.authStore != widget.authStore) {
       _authStore.removeListener(_syncActiveUser);
       if (_ownsAuthStore) {
@@ -77,6 +88,22 @@ class _KotaKuAppState extends State<KotaKuApp> {
       _authStore =
           widget.authStore ?? AuthStore(useFirebase: _firebaseEnabled);
       _authStore.addListener(_syncActiveUser);
+      needsSync = true;
+    }
+    if (oldWidget.citizenStore != widget.citizenStore) {
+      if (_ownsCitizenStore) {
+        _citizenStore.dispose();
+      }
+      _ownsCitizenStore = widget.citizenStore == null;
+      _citizenStore =
+          widget.citizenStore ??
+          CitizenStore(
+            useFirebase: _firebaseEnabled,
+            localPreferences: _localPrefs,
+          );
+      needsSync = true;
+    }
+    if (needsSync) {
       _syncActiveUser();
     }
   }
@@ -87,7 +114,9 @@ class _KotaKuAppState extends State<KotaKuApp> {
     if (_ownsAuthStore) {
       _authStore.dispose();
     }
-    _citizenStore.dispose();
+    if (_ownsCitizenStore) {
+      _citizenStore.dispose();
+    }
     super.dispose();
   }
 

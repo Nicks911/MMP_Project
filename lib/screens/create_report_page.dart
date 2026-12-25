@@ -161,6 +161,12 @@ class _CreateReportPageState extends State<CreateReportPage> {
     return false;
   }
 
+  double _maxWidthForStep(double width) {
+    if (_step == 0 && width >= 840) return 960;
+    if (width >= 720) return 760;
+    return double.infinity;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
@@ -170,175 +176,378 @@ class _CreateReportPageState extends State<CreateReportPage> {
         title: const Text('Buat Laporan'),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(52),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    _StepLabel(
-                      index: 0,
-                      current: _step,
-                      title: 'Foto & Lokasi',
-                    ),
-                    Expanded(
-                      child: Divider(
-                        indent: 8,
-                        endIndent: 8,
-                        color: c.border,
-                      ),
-                    ),
-                    _StepLabel(
-                      index: 1,
-                      current: _step,
-                      title: 'Detail Laporan',
-                    ),
-                  ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final maxWidth = _maxWidthForStep(constraints.maxWidth);
+              final horizontalPad = constraints.maxWidth >= 720 ? 24.0 : 16.0;
+              final availableWidth =
+                  (constraints.maxWidth - (horizontalPad * 2))
+                      .clamp(0.0, maxWidth);
+              final compactStepper =
+                  availableWidth < 520 ||
+                  MediaQuery.textScalerOf(context).scale(12) > 15;
+              return Padding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPad,
+                  0,
+                  horizontalPad,
+                  12,
                 ),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: _step == 0 ? 0.5 : 1.0,
-                    minHeight: 4,
-                    backgroundColor: c.surfaceSubtle,
-                    color: c.primary,
+                child: Align(
+                  alignment: Alignment.center,
+                  heightFactor: 1.0,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxWidth),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            if (compactStepper) ...[
+                              Flexible(
+                                child: _StepLabel(
+                                  index: 0,
+                                  current: _step,
+                                  title: 'Foto & Lokasi',
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                child: SizedBox(
+                                  width: 16,
+                                  child: Divider(color: c.border),
+                                ),
+                              ),
+                              Flexible(
+                                child: _StepLabel(
+                                  index: 1,
+                                  current: _step,
+                                  title: 'Detail Laporan',
+                                ),
+                              ),
+                            ] else ...[
+                              _StepLabel(
+                                index: 0,
+                                current: _step,
+                                title: 'Foto & Lokasi',
+                              ),
+                              Expanded(
+                                child: Divider(
+                                  indent: 8,
+                                  endIndent: 8,
+                                  color: c.border,
+                                ),
+                              ),
+                              _StepLabel(
+                                index: 1,
+                                current: _step,
+                                title: 'Detail Laporan',
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: _step == 0 ? 0.5 : 1.0,
+                            minHeight: 4,
+                            backgroundColor: c.surfaceSubtle,
+                            color: c.primary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ],
-            ),
+              );
+            },
           ),
         ),
       ),
       body: SafeArea(
-        child: _step == 0 ? _buildPhotoAndLocation() : _buildDetails(),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return _step == 0
+                ? _buildPhotoAndLocation(constraints.maxWidth)
+                : _buildDetails(constraints.maxWidth);
+          },
+        ),
       ),
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
           color: c.surface,
           border: Border(top: BorderSide(color: c.border, width: 1)),
         ),
-        child: SafeArea(
-          minimum: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-          child: Row(
-            children: [
-              if (_step == 1) ...[
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _busy ? null : () => setState(() => _step = 0),
-                    child: const Text('Kembali'),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final maxWidth = _maxWidthForStep(constraints.maxWidth);
+            final horizontalPad = constraints.maxWidth >= 720 ? 24.0 : 16.0;
+            return SafeArea(
+              minimum: EdgeInsets.fromLTRB(horizontalPad, 10, horizontalPad, 12),
+              child: Align(
+                alignment: Alignment.center,
+                heightFactor: 1.0,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: maxWidth),
+                  child: Row(
+                    children: [
+                      if (_step == 1) ...[
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _busy
+                                ? null
+                                : () => setState(() => _step = 0),
+                            child: const Text('Kembali'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        flex: _step == 0 ? 1 : 2,
+                        child: FilledButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : (_step == 0 ? _continue : _submit),
+                          icon: _busy
+                              ? SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: c.onPrimary,
+                                  ),
+                                )
+                              : Icon(
+                                  _step == 0
+                                      ? Icons.arrow_forward_rounded
+                                      : Icons.send_rounded,
+                                ),
+                          label: Text(_step == 0 ? 'Lanjut' : 'Kirim Laporan'),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 10),
-              ],
-              Expanded(
-                flex: _step == 0 ? 1 : 2,
-                child: FilledButton.icon(
-                  onPressed: _busy ? null : (_step == 0 ? _continue : _submit),
-                  icon: _busy
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: c.onPrimary,
-                          ),
-                        )
-                      : Icon(
-                          _step == 0
-                              ? Icons.arrow_forward_rounded
-                              : Icons.send_rounded,
-                        ),
-                  label: Text(_step == 0 ? 'Lanjut' : 'Kirim Laporan'),
-                ),
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildPhotoAndLocation() {
+  Widget _buildPhotoAndLocation(double width) {
     final c = KotaKuColors.of(context);
+    final isWideTwoColumn = width >= 840;
+    final isMedium = width >= 720;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-      children: [
-        const _FormHeading(
-          title: 'Foto Bukti Lapangan',
-          description: 'Ambil atau pilih foto kondisi masalah di lokasi.',
-        ),
-        const SizedBox(height: 12),
-        AspectRatio(
-          aspectRatio: 16 / 9,
-          child: Material(
-            color: c.surfaceSubtle,
-            borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: _choosePhoto,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
-                  border: Border.all(
-                    color: _photo == null ? c.border : c.primary,
-                    width: _photo == null ? 1 : 1.5,
-                  ),
-                ),
-                child: _photo == null
-                    ? Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.add_a_photo_outlined,
-                            size: 32,
-                            color: c.primary,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Pilih Kamera atau Galeri',
-                            style: TextStyle(
-                              color: c.textPrimary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Maks. 1 MB setelah kompresi otomatis',
-                            style: TextStyle(color: c.textMuted, fontSize: 12),
-                          ),
-                        ],
-                      )
-                    : Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          PlatformImage(
-                            path: _photo!.path,
-                            fit: BoxFit.cover,
-                            cacheWidth: 1080,
-                          ),
-                          Positioned(
-                            right: 8,
-                            top: 8,
-                            child: IconButton.filledTonal(
-                              tooltip: 'Hapus foto',
-                              onPressed: () => setState(() => _photo = null),
-                              icon: const Icon(Icons.close_rounded),
-                            ),
-                          ),
-                        ],
+    if (isWideTwoColumn) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: _buildPhotoSection(c),
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: _buildLocationSection(c, mapHeight: 210),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
+        ],
+      );
+    }
+
+    final horizontalPad = isMedium ? 24.0 : 16.0;
+    Widget constrain(Widget child) {
+      if (!isMedium) return child;
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: SizedBox(width: double.infinity, child: child),
         ),
+      );
+    }
+
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        horizontalPad,
+        isMedium ? 20 : 16,
+        horizontalPad,
+        24,
+      ),
+      children: [
+        for (final item in _photoWidgets(c, constrainPreview: isMedium))
+          constrain(item),
+        const SizedBox(height: KotaKuLayout.sectionGap),
+        for (final item in _locationWidgets(c, mapHeight: 170)) constrain(item),
+      ],
+    );
+  }
+
+  Widget _buildPhotoSection(KotaKuColors c) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: _photoWidgets(c),
+    );
+  }
+
+  List<Widget> _photoWidgets(
+    KotaKuColors c, {
+    bool constrainPreview = false,
+  }) {
+    final preview = AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Material(
+        color: c.surfaceSubtle,
+        borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _choosePhoto,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
+              border: Border.all(
+                color: _photo == null ? c.border : c.primary,
+                width: _photo == null ? 1 : 1.5,
+              ),
+            ),
+            child: _photo == null
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.add_a_photo_outlined,
+                        size: 32,
+                        color: c.primary,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Pilih Kamera atau Galeri',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Maks. 1 MB setelah kompresi otomatis',
+                        style: TextStyle(color: c.textMuted, fontSize: 12),
+                      ),
+                    ],
+                  )
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      PlatformImage(
+                        path: _photo!.path,
+                        fit: BoxFit.cover,
+                        cacheWidth: 1080,
+                      ),
+                      Positioned(
+                        right: 8,
+                        top: 8,
+                        child: IconButton.filledTonal(
+                          tooltip: 'Hapus foto',
+                          onPressed: () => setState(() => _photo = null),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+
+    return [
+      const _FormHeading(
+        title: 'Foto Bukti Lapangan',
+        description: 'Ambil atau pilih foto kondisi masalah di lokasi.',
+      ),
+      const SizedBox(height: 12),
+      if (constrainPreview)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: preview,
+          ),
+        )
+      else
+        preview,
+      if (_photo != null) ...[
         const SizedBox(height: 10),
-        if (_photo != null)
-          OutlinedButton.icon(
-            onPressed: _isAnalyzingAi ? null : _runAiAnalysis,
-            icon: _isAnalyzingAi
+        OutlinedButton.icon(
+          onPressed: _isAnalyzingAi ? null : _runAiAnalysis,
+          icon: _isAnalyzingAi
+              ? SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: c.primary,
+                  ),
+                )
+              : Icon(Icons.auto_awesome_rounded, color: c.primary, size: 18),
+          label: Text(
+            _isAnalyzingAi ? 'Menyusun Draf...' : 'Bantu Isi Draf',
+            style: TextStyle(color: c.primary),
+          ),
+        ),
+      ],
+    ];
+  }
+
+  Widget _buildLocationSection(
+    KotaKuColors c, {
+    required double mapHeight,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: _locationWidgets(c, mapHeight: mapHeight),
+    );
+  }
+
+  List<Widget> _locationWidgets(
+    KotaKuColors c, {
+    required double mapHeight,
+  }) {
+    return [
+      Row(
+        children: [
+          const Expanded(
+            child: _FormHeading(
+              title: 'Lokasi Laporan',
+              description:
+                  'Ketuk peta atau gunakan Lokasi Saya untuk mengisi alamat otomatis.',
+            ),
+          ),
+          TextButton.icon(
+            key: const ValueKey('create-report-current-location-button'),
+            onPressed: (_busy || _isLocating) ? null : _useCurrentLocation,
+            icon: _isLocating
                 ? SizedBox(
                     width: 16,
                     height: 16,
@@ -347,367 +556,367 @@ class _CreateReportPageState extends State<CreateReportPage> {
                       color: c.primary,
                     ),
                   )
-                : Icon(Icons.auto_awesome_rounded, color: c.primary, size: 18),
-            label: Text(
-              _isAnalyzingAi ? 'Menyusun Draf...' : 'Bantu Isi Draf',
-              style: TextStyle(color: c.primary),
-            ),
+                : const Icon(Icons.my_location_rounded, size: 18),
+            label: Text(_isLocating ? 'Mencari...' : 'Lokasi Saya'),
           ),
-        const SizedBox(height: KotaKuLayout.sectionGap),
-        Row(
+        ],
+      ),
+      const SizedBox(height: 10),
+      Container(
+        height: mapHeight,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
+          border: Border.all(color: c.border, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: FlutterMap(
+          key: const ValueKey('create-report-mini-map'),
+          mapController: _mapController,
+          options: MapOptions(
+            initialCenter: _location ?? const LatLng(-6.9147, 107.6098),
+            initialZoom: 15,
+            onTap: (tapPosition, point) => _selectLocation(point),
+          ),
           children: [
-            const Expanded(
-              child: _FormHeading(
-                title: 'Lokasi Laporan',
-                description:
-                    'Ketuk peta atau gunakan Lokasi Saya untuk mengisi alamat otomatis.',
-              ),
+            TileLayer(
+              urlTemplate: EnvConfig.osmTileUrl,
+              userAgentPackageName: 'com.example.mmp_project',
+              panBuffer: 0,
+              keepBuffer: 2,
+              maxNativeZoom: 19,
             ),
-            TextButton.icon(
-              key: const ValueKey('create-report-current-location-button'),
-              onPressed: (_busy || _isLocating) ? null : _useCurrentLocation,
-              icon: _isLocating
-                  ? SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: c.primary,
-                      ),
-                    )
-                  : const Icon(Icons.my_location_rounded, size: 18),
-              label: Text(_isLocating ? 'Mencari...' : 'Lokasi Saya'),
+            if (_location != null)
+              MarkerLayer(
+                markers: [
+                  Marker(
+                    point: _location!,
+                    width: 42,
+                    height: 42,
+                    alignment: Alignment.topCenter,
+                    child: Icon(
+                      Icons.location_on_rounded,
+                      size: 38,
+                      color: c.primary,
+                    ),
+                  ),
+                ],
+              ),
+            RichAttributionWidget(
+              attributions: [
+                TextSourceAttribution('© OpenStreetMap contributors'),
+              ],
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        Container(
-          height: 170,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
-            border: Border.all(color: c.border, width: 1),
+      ),
+      if (_location != null) ...[
+        const SizedBox(height: 6),
+        Text(
+          'GPS: ${_location!.latitude.toStringAsFixed(5)}, '
+          '${_location!.longitude.toStringAsFixed(5)}',
+          style: TextStyle(
+            color: c.textMuted,
+            fontSize: 12,
+            fontFamily: 'monospace',
           ),
-          clipBehavior: Clip.antiAlias,
-          child: FlutterMap(
-            key: const ValueKey('create-report-mini-map'),
-            mapController: _mapController,
-            options: MapOptions(
-              initialCenter: _location ?? const LatLng(-6.9147, 107.6098),
-              initialZoom: 15,
-              onTap: (tapPosition, point) => _selectLocation(point),
-            ),
-            children: [
-              TileLayer(
-                urlTemplate: EnvConfig.osmTileUrl,
-                userAgentPackageName: 'com.example.mmp_project',
-                panBuffer: 0,
-                keepBuffer: 2,
-                maxNativeZoom: 19,
-              ),
-              if (_location != null)
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      point: _location!,
-                      width: 42,
-                      height: 42,
-                      alignment: Alignment.topCenter,
-                      child: Icon(
-                        Icons.location_on_rounded,
-                        size: 38,
-                        color: c.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              RichAttributionWidget(
-                attributions: [
-                  TextSourceAttribution('© OpenStreetMap contributors'),
-                ],
-              ),
-            ],
-          ),
-        ),
-        if (_location != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            'GPS: ${_location!.latitude.toStringAsFixed(5)}, '
-            '${_location!.longitude.toStringAsFixed(5)}',
-            style: TextStyle(
-              color: c.textMuted,
-              fontSize: 12,
-              fontFamily: 'monospace',
-            ),
-          ),
-        ],
-        const SizedBox(height: 14),
-        TextFormField(
-          key: const ValueKey('create-report-address-input'),
-          controller: _addressController,
-          maxLength: 300,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: InputDecoration(
-            labelText: 'Nama Jalan / Patokan Lokasi',
-            hintText: 'Otomatis terisi saat lokasi dipilih, atau ketik manual',
-            helperText: _addressStatusMessage,
-            helperMaxLines: 2,
-            prefixIcon: const Icon(Icons.place_outlined),
-            suffixIcon: _isResolvingAddress
-                ? Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: c.primary,
-                      ),
-                    ),
-                  )
-                : _location != null
-                ? IconButton(
-                    key: const ValueKey('create-report-autofill-address-button'),
-                    tooltip: 'Isi alamat otomatis dari lokasi peta',
-                    onPressed: () =>
-                        _autofillAddressFor(_location!, debounce: false),
-                    icon: const Icon(Icons.auto_fix_high_rounded),
-                  )
-                : null,
-            counterText: '',
-          ),
-          validator: (value) {
-            final address = value?.trim() ?? '';
-            if (address.length < 3) {
-              return 'Nama jalan atau patokan minimal 3 karakter';
-            }
-            return null;
-          },
         ),
       ],
-    );
+      const SizedBox(height: 14),
+      TextFormField(
+        key: const ValueKey('create-report-address-input'),
+        controller: _addressController,
+        maxLength: 300,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          labelText: 'Nama Jalan / Patokan Lokasi',
+          hintText: 'Otomatis terisi saat lokasi dipilih, atau ketik manual',
+          helperText: _addressStatusMessage,
+          helperMaxLines: 2,
+          prefixIcon: const Icon(Icons.place_outlined),
+          suffixIcon: _isResolvingAddress
+              ? Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: c.primary,
+                    ),
+                  ),
+                )
+              : _location != null
+              ? IconButton(
+                  key: const ValueKey('create-report-autofill-address-button'),
+                  tooltip: 'Isi alamat otomatis dari lokasi peta',
+                  onPressed: () =>
+                      _autofillAddressFor(_location!, debounce: false),
+                  icon: const Icon(Icons.auto_fix_high_rounded),
+                )
+              : null,
+          counterText: '',
+        ),
+        validator: (value) {
+          final address = value?.trim() ?? '';
+          if (address.length < 3) {
+            return 'Nama jalan atau patokan minimal 3 karakter';
+          }
+          return null;
+        },
+      ),
+    ];
   }
 
-  Widget _buildDetails() {
+  Widget _buildDetails(double width) {
     final c = KotaKuColors.of(context);
+    final isWide = width >= 720;
+    final detailsForm = _buildDetailsFields(c);
 
     return Form(
       key: _formKey,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        padding: EdgeInsets.fromLTRB(
+          isWide ? 24 : 16,
+          isWide ? 24 : 16,
+          isWide ? 24 : 16,
+          24,
+        ),
         children: [
-          const _FormHeading(
-            title: 'Detail Laporan',
-            description: 'Lengkapi kategori, judul, dan kronologi kondisi.',
-          ),
-          const SizedBox(height: 12),
-          if (_hasNearbyDuplicate) ...[
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: c.warningBg,
-                borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
-                border: Border.all(color: c.warningFg.withValues(alpha: 0.3)),
+          if (isWide)
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: detailsForm,
+                  ),
+                ),
               ),
-              child: Row(
-                children: [
-                  Icon(Icons.warning_amber_rounded, color: c.warningFg, size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Terdeteksi laporan serupa < 100 m di lokasi ini. Anda dapat mendukung laporan tersebut.',
-                      style: TextStyle(
-                        color: c.warningFg,
-                        fontSize: 12,
-                        height: 1.35,
-                      ),
+            )
+          else
+            detailsForm,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailsFields(KotaKuColors c) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _FormHeading(
+          title: 'Detail Laporan',
+          description: 'Lengkapi kategori, judul, dan kronologi kondisi.',
+        ),
+        const SizedBox(height: 12),
+        if (_hasNearbyDuplicate) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: c.warningBg,
+              borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
+              border: Border.all(color: c.warningFg.withValues(alpha: 0.3)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: c.warningFg, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Terdeteksi laporan serupa < 100 m di lokasi ini. Anda dapat mendukung laporan tersebut.',
+                    style: TextStyle(
+                      color: c.warningFg,
+                      fontSize: 12,
+                      height: 1.35,
                     ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-          ],
-          Text(
-            'Kategori Masalah',
-            style: TextStyle(
-              color: c.textPrimary,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _categories.map((category) {
-              final selected = _category == category;
-              return ChoiceChip(
-                label: Text(category),
-                selected: selected,
-                onSelected: (_) => setState(() => _category = category),
-                showCheckmark: false,
-                selectedColor: c.primarySoft,
-                backgroundColor: c.surfaceSubtle,
-                side: BorderSide(
-                  color: selected ? c.primary : Colors.transparent,
                 ),
-                labelStyle: TextStyle(
-                  color: selected ? c.primary : c.textSecondary,
-                  fontSize: 13,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _titleController,
-            maxLength: 100,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              labelText: 'Judul Laporan',
-              hintText: 'Ringkas masalah yang ditemukan',
-              prefixIcon: Icon(Icons.title_rounded),
-              counterText: '',
+              ],
             ),
-            validator: (value) {
-              final title = value?.trim() ?? '';
-              if (title.length < 5) return 'Judul minimal 5 karakter';
-              if (title.length > 100) return 'Judul maksimal 100 karakter';
-              return null;
-            },
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _descriptionController,
-            maxLength: 500,
-            minLines: 4,
-            maxLines: 6,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              labelText: 'Deskripsi',
-              hintText: 'Jelaskan kondisi, waktu, atau dampaknya...',
-              alignLabelWithHint: true,
-            ),
-            validator: (value) {
-              final description = value?.trim() ?? '';
-              if (description.length < 5) {
-                return 'Deskripsi minimal 5 karakter';
-              }
-              if (description.length > 500) {
-                return 'Deskripsi maksimal 500 karakter';
-              }
-              return null;
-            },
           ),
           const SizedBox(height: 14),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        'Tingkat Keparahan',
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
+        ],
+        Text(
+          'Kategori Masalah',
+          style: TextStyle(
+            color: c.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _categories.map((category) {
+            final selected = _category == category;
+            return ChoiceChip(
+              label: Text(category),
+              selected: selected,
+              onSelected: (_) => setState(() => _category = category),
+              showCheckmark: false,
+              selectedColor: c.primarySoft,
+              backgroundColor: c.surfaceSubtle,
+              side: BorderSide(
+                color: selected ? c.primary : Colors.transparent,
+              ),
+              labelStyle: TextStyle(
+                color: selected ? c.primary : c.textSecondary,
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              ),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          controller: _titleController,
+          maxLength: 100,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            labelText: 'Judul Laporan',
+            hintText: 'Ringkas masalah yang ditemukan',
+            prefixIcon: Icon(Icons.title_rounded),
+            counterText: '',
+          ),
+          validator: (value) {
+            final title = value?.trim() ?? '';
+            if (title.length < 5) return 'Judul minimal 5 karakter';
+            if (title.length > 100) return 'Judul maksimal 100 karakter';
+            return null;
+          },
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          controller: _descriptionController,
+          maxLength: 500,
+          minLines: 4,
+          maxLines: 6,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            labelText: 'Deskripsi',
+            hintText: 'Jelaskan kondisi, waktu, atau dampaknya...',
+            alignLabelWithHint: true,
+          ),
+          validator: (value) {
+            final description = value?.trim() ?? '';
+            if (description.length < 5) {
+              return 'Deskripsi minimal 5 karakter';
+            }
+            if (description.length > 500) {
+              return 'Deskripsi maksimal 500 karakter';
+            }
+            return null;
+          },
+        ),
+        const SizedBox(height: 14),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'Tingkat Keparahan',
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
-                      const Spacer(),
-                      Text(
-                        '$_severity / 5',
-                        style: TextStyle(
-                          color: c.textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          fontFamily: 'monospace',
-                        ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '$_severity / 5',
+                      style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: 'monospace',
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      for (var value = 1; value <= 5; value++)
-                        Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.only(
-                              right: value < 5 ? 6 : 0,
-                            ),
-                            child: Semantics(
-                              button: true,
-                              selected: value == _severity,
-                              label: 'Tingkat keparahan $value dari 5',
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(
-                                  KotaKuLayout.radiusChip,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (var value = 1; value <= 5; value++)
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            right: value < 5 ? 6 : 0,
+                          ),
+                          child: Semantics(
+                            button: true,
+                            selected: value == _severity,
+                            label: 'Tingkat keparahan $value dari 5',
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(
+                                KotaKuLayout.radiusChip,
+                              ),
+                              onTap: () => setState(() => _severity = value),
+                              child: Container(
+                                height: 44,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: value <= _severity
+                                      ? _severityColor(value)
+                                          .withValues(alpha: 0.14)
+                                      : c.surfaceSubtle,
+                                  borderRadius: BorderRadius.circular(
+                                    KotaKuLayout.radiusChip,
+                                  ),
+                                  border: Border.all(
+                                    color: value == _severity
+                                        ? _severityColor(value)
+                                        : c.border,
+                                    width: value == _severity ? 1.5 : 1,
+                                  ),
                                 ),
-                                onTap: () => setState(() => _severity = value),
-                                child: Container(
-                                  height: 44,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
+                                child: Text(
+                                  '$value',
+                                  style: TextStyle(
                                     color: value <= _severity
                                         ? _severityColor(value)
-                                            .withValues(alpha: 0.14)
-                                        : c.surfaceSubtle,
-                                    borderRadius: BorderRadius.circular(
-                                      KotaKuLayout.radiusChip,
-                                    ),
-                                    border: Border.all(
-                                      color: value == _severity
-                                          ? _severityColor(value)
-                                          : c.border,
-                                      width: value == _severity ? 1.5 : 1,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    '$value',
-                                    style: TextStyle(
-                                      color: value <= _severity
-                                          ? _severityColor(value)
-                                          : c.textMuted,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                        : c.textMuted,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Perkiraan pelapor; Operator dan Petugas dapat menyesuaikan.',
-                    style: TextStyle(color: c.textMuted, fontSize: 12),
-                  ),
-                ],
-              ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Perkiraan pelapor; Operator dan Petugas dapat menyesuaikan.',
+                  style: TextStyle(color: c.textMuted, fontSize: 12),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 12),
-          Card(
-            child: SwitchListTile(
-              value: _anonymous,
-              onChanged: (value) => setState(() => _anonymous = value),
-              secondary: const Icon(Icons.visibility_off_outlined),
-              title: const Text('Kirim sebagai Anonim'),
-              subtitle: const Text('Nama tidak ditampilkan di forum publik'),
-            ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: SwitchListTile(
+            value: _anonymous,
+            onChanged: (value) => setState(() => _anonymous = value),
+            secondary: const Icon(Icons.visibility_off_outlined),
+            title: const Text('Kirim sebagai Anonim'),
+            subtitle: const Text('Nama tidak ditampilkan di forum publik'),
           ),
-          const SizedBox(height: 10),
-          Text(
-            'Laporan langsung tayang di forum publik setelah dikirim. Hindari mencantumkan data pribadi.',
-            style: TextStyle(color: c.textMuted, fontSize: 12, height: 1.4),
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'Laporan langsung tayang di forum publik setelah dikirim. Hindari mencantumkan data pribadi.',
+          style: TextStyle(color: c.textMuted, fontSize: 12, height: 1.4),
+        ),
+      ],
     );
   }
 
@@ -1012,12 +1221,16 @@ class _StepLabel extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 6),
-        Text(
-          title,
-          style: TextStyle(
-            color: complete ? c.textPrimary : c.textMuted,
-            fontSize: 12,
-            fontWeight: complete ? FontWeight.w600 : FontWeight.w500,
+        Flexible(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: complete ? c.textPrimary : c.textMuted,
+              fontSize: 12,
+              fontWeight: complete ? FontWeight.w600 : FontWeight.w500,
+            ),
           ),
         ),
       ],

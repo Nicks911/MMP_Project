@@ -62,32 +62,74 @@ class _MyReportsPageState extends State<MyReportsPage>
             title: const Text('Laporanku'),
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(48),
-              child: Container(
-                color: c.surface,
-                width: double.infinity,
-                child: TabBar(
-                  controller: _tabController,
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  indicatorColor: c.primary,
-                  indicatorWeight: 3,
-                  labelColor: c.primary,
-                  unselectedLabelColor: c.textMuted,
-                  labelStyle: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  tabs: _tabs.map((tab) => Tab(text: tab)).toList(),
-                ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final isWide = constraints.maxWidth >= 840;
+                  final tabBar = TabBar(
+                    controller: _tabController,
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    indicatorColor: c.primary,
+                    indicatorWeight: 3,
+                    labelColor: c.primary,
+                    unselectedLabelColor: c.textMuted,
+                    labelStyle: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    tabs: _tabs.map((tab) => Tab(text: tab)).toList(),
+                  );
+
+                  return Container(
+                    color: c.surface,
+                    width: double.infinity,
+                    child: isWide
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: Align(
+                              alignment: Alignment.center,
+                              heightFactor: 1.0,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 1040,
+                                ),
+                                child: SizedBox(
+                                  width: double.infinity,
+                                  child: tabBar,
+                                ),
+                              ),
+                            ),
+                          )
+                        : tabBar,
+                  );
+                },
               ),
             ),
           ),
           body: Column(
             children: [
               if (store.isOffline || store.pendingSyncCount > 0)
-                OfflineBanner(
-                  pendingSyncCount: store.pendingSyncCount,
-                  onSync: store.syncOfflineReports,
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final banner = OfflineBanner(
+                      pendingSyncCount: store.pendingSyncCount,
+                      onSync: store.syncOfflineReports,
+                    );
+                    if (constraints.maxWidth < 840) return banner;
+                    return ColoredBox(
+                      color: c.warningBg,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Center(
+                          heightFactor: 1.0,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1040),
+                            child: banner,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               Expanded(
                 child: TabBarView(
@@ -115,44 +157,18 @@ class _MyReportsPageState extends State<MyReportsPage>
               .where((report) => report.status == status)
               .toList();
 
-    if (reports.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(16, 48, 16, 24),
-        children: [
-          EmptyStateView(
-            icon: status == ReportStatus.inProgress
-                ? Icons.engineering_outlined
-                : Icons.campaign_outlined,
-            title: status == null
-                ? 'Belum ada laporan'
-                : 'Belum ada laporan ${status.label.toLowerCase()}',
-            message: status == null
-                ? 'Laporan yang Anda kirim akan muncul pada daftar ini.'
-                : 'Laporan Anda yang berstatus ${status.label.toLowerCase()} akan tampil di sini.',
-          ),
-        ],
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      itemCount: reports.length,
-      itemBuilder: (context, index) {
-        final report = reports[index];
-        return ReportCard(
-          report: report,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ReportDetailPage(
-                store: store,
-                reportId: report.id,
-                currentUser: widget.currentUser,
-                availableOfficers: widget.authStore?.activeOfficers ?? const [],
-              ),
-            ),
-          ),
-        );
-      },
+    return _buildReportsCollection(
+      store,
+      reports: reports,
+      emptyIcon: status == ReportStatus.inProgress
+          ? Icons.engineering_outlined
+          : Icons.campaign_outlined,
+      emptyTitle: status == null
+          ? 'Belum ada laporan'
+          : 'Belum ada laporan ${status.label.toLowerCase()}',
+      emptyMessage: status == null
+          ? 'Laporan yang Anda kirim akan muncul pada daftar ini.'
+          : 'Laporan Anda yang berstatus ${status.label.toLowerCase()} akan tampil di sini.',
     );
   }
 
@@ -165,39 +181,116 @@ class _MyReportsPageState extends State<MyReportsPage>
         )
         .toList();
 
-    if (reports.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(16, 48, 16, 24),
-        children: const [
-          EmptyStateView(
-            icon: Icons.check_circle_outline_rounded,
-            title: 'Belum ada laporan selesai',
-            message:
-                'Laporan yang telah selesai ditangani akan tampil di sini.',
-          ),
-        ],
-      );
-    }
+    return _buildReportsCollection(
+      store,
+      reports: reports,
+      emptyIcon: Icons.check_circle_outline_rounded,
+      emptyTitle: 'Belum ada laporan selesai',
+      emptyMessage: 'Laporan yang telah selesai ditangani akan tampil di sini.',
+    );
+  }
 
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      itemCount: reports.length,
-      itemBuilder: (context, index) {
-        final report = reports[index];
-        return ReportCard(
-          report: report,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ReportDetailPage(
-                store: store,
-                reportId: report.id,
-                currentUser: widget.currentUser,
-                availableOfficers: widget.authStore?.activeOfficers ?? const [],
+  Widget _buildReportsCollection(
+    CitizenStore store, {
+    required List<CityReport> reports,
+    required IconData emptyIcon,
+    required String emptyTitle,
+    required String emptyMessage,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final isCenteredWidth = width >= 840;
+        final isTwoColumn = width >= 900;
+        final horizontalPad = isCenteredWidth ? 24.0 : 16.0;
+
+        if (reports.isEmpty) {
+          return ListView(
+            padding: EdgeInsets.fromLTRB(horizontalPad, 48, horizontalPad, 24),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: isCenteredWidth ? 1040 : double.infinity,
+                  ),
+                  child: EmptyStateView(
+                    icon: emptyIcon,
+                    title: emptyTitle,
+                    message: emptyMessage,
+                  ),
+                ),
               ),
-            ),
+            ],
+          );
+        }
+
+        if (isTwoColumn) {
+          final rowCount = (reports.length + 1) ~/ 2;
+          return ListView.builder(
+            padding: EdgeInsets.fromLTRB(horizontalPad, 16, horizontalPad, 24),
+            itemCount: rowCount,
+            itemBuilder: (context, rowIndex) {
+              final leftIndex = rowIndex * 2;
+              final rightIndex = leftIndex + 1;
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1040),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _buildReportCard(store, reports[leftIndex]),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: rightIndex < reports.length
+                            ? _buildReportCard(store, reports[rightIndex])
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        }
+
+        return ListView.builder(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPad,
+            isCenteredWidth ? 16 : 12,
+            horizontalPad,
+            24,
           ),
+          itemCount: reports.length,
+          itemBuilder: (context, index) {
+            final card = _buildReportCard(store, reports[index]);
+            if (!isCenteredWidth) return card;
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1040),
+                child: card,
+              ),
+            );
+          },
         );
       },
+    );
+  }
+
+  Widget _buildReportCard(CitizenStore store, CityReport report) {
+    return ReportCard(
+      report: report,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ReportDetailPage(
+            store: store,
+            reportId: report.id,
+            currentUser: widget.currentUser,
+            availableOfficers: widget.authStore?.activeOfficers ?? const [],
+          ),
+        ),
+      ),
     );
   }
 
@@ -205,24 +298,33 @@ class _MyReportsPageState extends State<MyReportsPage>
     final draft = store.currentDraft;
     final c = KotaKuColors.of(context);
 
-    if (draft == null || draft.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(16, 48, 16, 24),
-        children: const [
-          EmptyStateView(
-            icon: Icons.edit_note_rounded,
-            title: 'Belum ada draft laporan',
-            message:
-                'Draf laporan yang tersimpan otomatis saat pengisian akan tampil di sini.',
-          ),
-        ],
-      );
-    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCenteredWidth = constraints.maxWidth >= 840;
+        final horizontalPad = isCenteredWidth ? 24.0 : 16.0;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
-        Card(
+        if (draft == null || draft.isEmpty) {
+          return ListView(
+            padding: EdgeInsets.fromLTRB(horizontalPad, 48, horizontalPad, 24),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: isCenteredWidth ? 1040 : double.infinity,
+                  ),
+                  child: const EmptyStateView(
+                    icon: Icons.edit_note_rounded,
+                    title: 'Belum ada draft laporan',
+                    message:
+                        'Draf laporan yang tersimpan otomatis saat pengisian akan tampil di sini.',
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+
+        final draftCard = Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -297,8 +399,34 @@ class _MyReportsPageState extends State<MyReportsPage>
               ],
             ),
           ),
-        ),
-      ],
+        );
+
+        return ListView(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPad,
+            isCenteredWidth ? 16 : 12,
+            horizontalPad,
+            24,
+          ),
+          children: [
+            if (isCenteredWidth)
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1040),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 640),
+                      child: draftCard,
+                    ),
+                  ),
+                ),
+              )
+            else
+              draftCard,
+          ],
+        );
+      },
     );
   }
 }

@@ -435,7 +435,7 @@ void main() {
       );
     });
 
-    test('Live Firebase session clears demo-seeded notifications', () async {
+    test('Live Firebase session starts without demo-seeded notifications', () async {
       final repo = _StubFirestoreRepository();
       final store = CitizenStore(useFirebase: true, repository: repo);
       addTearDown(() async {
@@ -444,9 +444,10 @@ void main() {
       });
 
       expect(
-        store.notificationsForRole(UserRole.warga, userId: _warga1.id).length,
-        2,
+        store.notificationsForRole(UserRole.warga, userId: _warga1.id),
+        isEmpty,
       );
+      expect(store.reports, isEmpty);
 
       store.syncSession(
         userId: 'firebase-uid-1',

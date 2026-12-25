@@ -170,22 +170,35 @@ class FirestoreRepository {
     });
   }
 
+  List<CityReport> _mapReportSnapshot(
+    QuerySnapshot<Map<String, dynamic>> snapshot,
+    String? currentUserId,
+  ) {
+    return snapshot.docs
+        .map(
+          (doc) => CityReport.fromFirestore(
+            doc.data(),
+            id: doc.id,
+            currentUserId: currentUserId,
+          ),
+        )
+        .toList();
+  }
+
   Stream<List<CityReport>> watchReports({String? currentUserId}) {
     return _reports
         .orderBy('isPinned', descending: true)
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
-              .map(
-                (doc) => CityReport.fromFirestore(
-                  doc.data(),
-                  id: doc.id,
-                  currentUserId: currentUserId,
-                ),
-              )
-              .toList(),
-        );
+        .map((snapshot) => _mapReportSnapshot(snapshot, currentUserId));
+  }
+
+  Future<List<CityReport>> fetchReports({String? currentUserId}) async {
+    final snapshot = await _reports
+        .orderBy('isPinned', descending: true)
+        .orderBy('createdAt', descending: true)
+        .get();
+    return _mapReportSnapshot(snapshot, currentUserId);
   }
 
   Future<Set<String>> fetchUpvotedReportIds({

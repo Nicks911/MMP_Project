@@ -217,136 +217,227 @@ class _ModerationQueueViewState extends State<ModerationQueueView> {
         int countStatus(FlagStatus status) =>
             allFlags.where((f) => f.status == status).length;
 
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          children: [
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(
-                    left: BorderSide(
-                      color: _isAdmin ? UserRole.admin.color : c.primary,
-                      width: 3,
-                    ),
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _isAdmin
-                            ? 'Antrean Moderasi & Tindakan Admin'
-                            : 'Antrean Moderasi Operator (Klasifikasi & Eskalasi)',
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 840;
+            final isTwoColumn = constraints.maxWidth >= 960;
+            final horizontalPad = isWide ? 24.0 : 16.0;
+            final rowCount = isTwoColumn
+                ? (filtered.length + 1) ~/ 2
+                : filtered.length;
+            final totalItems = filtered.isEmpty ? 2 : rowCount + 1;
+
+            return ListView.builder(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPad,
+                12,
+                horizontalPad,
+                28,
+              ),
+              itemCount: totalItems,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return Center(
+                    heightFactor: 1.0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1080),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Card(
+                            clipBehavior: Clip.antiAlias,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  left: BorderSide(
+                                    color: _isAdmin
+                                        ? UserRole.admin.color
+                                        : c.primary,
+                                    width: 3,
+                                  ),
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _isAdmin
+                                          ? 'Antrean Moderasi & Tindakan Admin'
+                                          : 'Antrean Moderasi Operator (Klasifikasi & Eskalasi)',
+                                      style: TextStyle(
+                                        color: c.textPrimary,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      _isAdmin
+                                          ? 'Tinjau laporan yang diteruskan Operator untuk '
+                                                'menghapus konten yang melanggar atau menandainya '
+                                                'aman.'
+                                          : 'Tinjau konten yang dilaporkan warga, klasifikasikan '
+                                                'jenis pelanggaran, dan teruskan ke Admin. '
+                                                'Penghapusan konten hanya dilakukan oleh Admin.',
+                                      style: TextStyle(
+                                        color: c.textSecondary,
+                                        fontSize: 12.5,
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                ChoiceChip(
+                                  key: const ValueKey('mod-filter-all'),
+                                  label: Text('Semua (${allFlags.length})'),
+                                  selected: _statusFilter == null,
+                                  onSelected: (_) =>
+                                      setState(() => _statusFilter = null),
+                                ),
+                                const SizedBox(width: 8),
+                                ChoiceChip(
+                                  key: const ValueKey('mod-filter-pending'),
+                                  label: Text(
+                                    'Menunggu (${countStatus(FlagStatus.pending)})',
+                                  ),
+                                  selected:
+                                      _statusFilter == FlagStatus.pending,
+                                  onSelected: (_) => setState(
+                                    () => _statusFilter = FlagStatus.pending,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                ChoiceChip(
+                                  key: const ValueKey('mod-filter-escalated'),
+                                  label: Text(
+                                    'Dieskalasi (${countStatus(FlagStatus.escalatedToAdmin)})',
+                                  ),
+                                  selected: _statusFilter ==
+                                      FlagStatus.escalatedToAdmin,
+                                  onSelected: (_) => setState(
+                                    () => _statusFilter =
+                                        FlagStatus.escalatedToAdmin,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                ChoiceChip(
+                                  key: const ValueKey('mod-filter-dismissed'),
+                                  label: Text(
+                                    'Aman (${countStatus(FlagStatus.dismissed)})',
+                                  ),
+                                  selected:
+                                      _statusFilter == FlagStatus.dismissed,
+                                  onSelected: (_) => setState(
+                                    () => _statusFilter = FlagStatus.dismissed,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                ChoiceChip(
+                                  key: const ValueKey('mod-filter-resolved'),
+                                  label: Text(
+                                    'Ditindak (${countStatus(FlagStatus.resolved)})',
+                                  ),
+                                  selected:
+                                      _statusFilter == FlagStatus.resolved,
+                                  onSelected: (_) => setState(
+                                    () => _statusFilter = FlagStatus.resolved,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _isAdmin
-                            ? 'Tinjau laporan yang diteruskan Operator untuk '
-                                'menghapus konten yang melanggar atau menandainya '
-                                'aman.'
-                            : 'Tinjau konten yang dilaporkan warga, klasifikasikan '
-                                'jenis pelanggaran, dan teruskan ke Admin. '
-                                'Penghapusan konten hanya dilakukan oleh Admin.',
-                        style: TextStyle(
-                          color: c.textSecondary,
-                          fontSize: 12.5,
-                          height: 1.4,
-                        ),
+                    ),
+                  );
+                }
+
+                if (filtered.isEmpty) {
+                  return Center(
+                    heightFactor: 1.0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1080),
+                      child: EmptyStateView(
+                        icon: Icons.shield_outlined,
+                        title: 'Antrean moderasi kosong',
+                        message: 'Tidak ada konten bermasalah pada filter ini.',
+                        actionLabel:
+                            _statusFilter != null ? 'Lihat Semua' : null,
+                        onAction: _statusFilter != null
+                            ? () => setState(() => _statusFilter = null)
+                            : null,
                       ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  ChoiceChip(
-                    key: const ValueKey('mod-filter-all'),
-                    label: Text('Semua (${allFlags.length})'),
-                    selected: _statusFilter == null,
-                    onSelected: (_) => setState(() => _statusFilter = null),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    key: const ValueKey('mod-filter-pending'),
-                    label: Text('Menunggu (${countStatus(FlagStatus.pending)})'),
-                    selected: _statusFilter == FlagStatus.pending,
-                    onSelected: (_) =>
-                        setState(() => _statusFilter = FlagStatus.pending),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    key: const ValueKey('mod-filter-escalated'),
-                    label: Text(
-                      'Dieskalasi (${countStatus(FlagStatus.escalatedToAdmin)})',
                     ),
-                    selected: _statusFilter == FlagStatus.escalatedToAdmin,
-                    onSelected: (_) => setState(
-                      () => _statusFilter = FlagStatus.escalatedToAdmin,
+                  );
+                }
+
+                if (!isTwoColumn) {
+                  final flag = filtered[index - 1];
+                  return Center(
+                    heightFactor: 1.0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1080),
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _buildFlagCard(flag),
+                      ),
+                    ),
+                  );
+                }
+
+                final leftIndex = (index - 1) * 2;
+                final leftFlag = filtered[leftIndex];
+                final rightFlag = leftIndex + 1 < filtered.length
+                    ? filtered[leftIndex + 1]
+                    : null;
+                return Center(
+                  heightFactor: 1.0,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1080),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _buildFlagCard(leftFlag)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: rightFlag != null
+                                ? _buildFlagCard(rightFlag)
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    key: const ValueKey('mod-filter-dismissed'),
-                    label: Text(
-                      'Aman (${countStatus(FlagStatus.dismissed)})',
-                    ),
-                    selected: _statusFilter == FlagStatus.dismissed,
-                    onSelected: (_) =>
-                        setState(() => _statusFilter = FlagStatus.dismissed),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    key: const ValueKey('mod-filter-resolved'),
-                    label: Text(
-                      'Ditindak (${countStatus(FlagStatus.resolved)})',
-                    ),
-                    selected: _statusFilter == FlagStatus.resolved,
-                    onSelected: (_) =>
-                        setState(() => _statusFilter = FlagStatus.resolved),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (filtered.isEmpty)
-              EmptyStateView(
-                icon: Icons.shield_outlined,
-                title: 'Antrean moderasi kosong',
-                message: 'Tidak ada konten bermasalah pada filter ini.',
-                actionLabel: _statusFilter != null ? 'Lihat Semua' : null,
-                onAction: _statusFilter != null
-                    ? () => setState(() => _statusFilter = null)
-                    : null,
-              )
-            else
-              ...filtered.map(
-                (flag) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _FlagCard(
-                    flag: flag,
-                    isAdmin: _isAdmin,
-                    onOpenReport: () => _openReport(flag.reportId),
-                    onEscalate: () => _openEscalateDialog(flag),
-                    onMarkSafe: () => _markSafe(flag),
-                    onSoftDelete: () => _confirmSoftDelete(flag),
-                  ),
-                ),
-              ),
-          ],
+                );
+              },
+            );
+          },
         );
       },
+    );
+  }
+
+  Widget _buildFlagCard(ContentFlag flag) {
+    return _FlagCard(
+      flag: flag,
+      isAdmin: _isAdmin,
+      onOpenReport: () => _openReport(flag.reportId),
+      onEscalate: () => _openEscalateDialog(flag),
+      onMarkSafe: () => _markSafe(flag),
+      onSoftDelete: () => _confirmSoftDelete(flag),
     );
   }
 }

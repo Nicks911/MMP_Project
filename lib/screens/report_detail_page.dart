@@ -152,350 +152,63 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
             ],
           ),
           body: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.only(bottom: 28),
-              children: [
-                _buildMediaSection(report),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                if (width < 600) {
+                  return _buildMobileLayout(
+                    context,
+                    c,
+                    report,
+                    isAdminViewer: isAdminViewer,
+                  );
+                }
+
+                final isWide = width >= 900;
+                final maxContentWidth = isWide ? 1120.0 : 760.0;
+                final horizontalPad = isWide ? 24.0 : 20.0;
+
+                return Column(
+                  children: [
+                    Expanded(
+                      child: ListView(
+                        padding: EdgeInsets.fromLTRB(
+                          horizontalPad,
+                          isWide ? 24 : 20,
+                          horizontalPad,
+                          28,
+                        ),
                         children: [
-                          StatusBadge(status: report.status),
-                          CategoryBadge(category: report.category),
-                          SeverityBadge(severity: report.severity),
-                          if (report.isPinned) const PinnedBadge(),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        report.title,
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 18,
-                          height: 1.3,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (widget.currentUser?.role == UserRole.operator &&
-                          !(widget.currentUser?.isSuspended ?? true)) ...[
-                        const SizedBox(height: 12),
-                        _OperatorActionPanel(
-                          report: report,
-                          operatorUser: widget.currentUser!,
-                          availableOfficers: widget.availableOfficers,
-                          store: widget.store,
-                        ),
-                      ],
-                      if (widget.currentUser?.role == UserRole.admin &&
-                          !(widget.currentUser?.isSuspended ?? true) &&
-                          !report.isDeleted) ...[
-                        const SizedBox(height: 12),
-                        _AdminPinPanel(
-                          report: report,
-                          adminUser: widget.currentUser!,
-                          store: widget.store,
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          AuthorAvatar(
-                            name: report.displayAuthorName,
-                            initials: report.authorInitials,
-                            photoUrl: report.authorPhotoUrl,
-                            isAnonymous: report.isAnonymous,
-                            size: 34,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 2,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Text(
-                                      report.isMine && !report.isAnonymous
-                                          ? widget.store.activeUserName
-                                          : report.displayAuthorName,
-                                      style: TextStyle(
-                                        color: c.textPrimary,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                          Center(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: maxContentWidth,
+                              ),
+                              child: isWide
+                                  ? _buildWideLayout(
+                                      c,
+                                      report,
+                                      isAdminViewer: isAdminViewer,
+                                    )
+                                  : _buildMediumLayout(
+                                      c,
+                                      report,
+                                      isAdminViewer: isAdminViewer,
                                     ),
-                                    Text(
-                                      report.authorHandle,
-                                      style: TextStyle(
-                                        color: c.textMuted,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${formatReportDateTime(report.createdAt)} · ${_dateLabel(report.createdAt)} · ${report.shortCode}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: c.textMuted,
-                                    fontSize: 12,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ],
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      Text(
-                        report.description,
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 14,
-                          height: 1.5,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _LocationCard(
-                        address: report.address,
-                        latitude: report.latitude,
-                        longitude: report.longitude,
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              key: const ValueKey('detail-upvote-button'),
-                              onPressed: (_isGuest || report.isMine)
-                                  ? null
-                                  : () => widget.store.toggleUpvote(report.id),
-                              style: OutlinedButton.styleFrom(
-                                backgroundColor: report.isUpvoted
-                                    ? c.primarySoft
-                                    : c.surface,
-                                foregroundColor: report.isUpvoted
-                                    ? c.primary
-                                    : c.textPrimary,
-                                side: BorderSide(
-                                  color: report.isUpvoted
-                                      ? c.primary
-                                      : c.border,
-                                ),
-                              ),
-                              icon: Icon(
-                                report.isUpvoted
-                                    ? Icons.thumb_up_alt_rounded
-                                    : Icons.thumb_up_alt_outlined,
-                                size: 18,
-                              ),
-                              label: Text('Dukung (${report.votes})'),
-                            ),
-                          ),
-                          if (!_isGuest) ...[
-                            const SizedBox(width: 10),
-                            OutlinedButton.icon(
-                              onPressed: () => _showFlagDialog(report),
-                              icon: const Icon(Icons.flag_outlined, size: 18),
-                              label: const Text('Laporkan'),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: KotaKuLayout.sectionGap),
-                      _ReportTimeline(
-                        status: report.status,
-                        createdAt: report.createdAt,
-                        assignment: report.assignment,
-                      ),
-                      const SizedBox(height: KotaKuLayout.sectionGap),
-                      Row(
-                        children: [
-                          Text(
-                            'Komentar',
-                            style: TextStyle(
-                              color: c.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: c.surfaceSubtle,
-                              borderRadius: BorderRadius.circular(
-                                KotaKuLayout.radiusChip,
-                              ),
-                            ),
-                            child: Text(
-                              '${report.effectiveCommentsCount}',
-                              style: TextStyle(
-                                color: c.textSecondary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      if (report.comments.isEmpty)
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Text(
-                              'Belum ada komentar pada laporan ini.',
-                              style: TextStyle(
-                                color: c.textMuted,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        Card(
-                          child: Column(
-                            children: [
-                              for (var i = 0; i < report.comments.length; i++) ...[
-                                _CommentTile(
-                                  report.comments[i],
-                                  onAdminDelete:
-                                      isAdminViewer &&
-                                          report.comments[i].id.isNotEmpty
-                                      ? () => _confirmAdminDeleteComment(
-                                          report,
-                                          report.comments[i],
-                                        )
-                                      : null,
-                                  onFlag:
-                                      !_isGuest &&
-                                          !isAdminViewer &&
-                                          report.comments[i].id.isNotEmpty &&
-                                          (report
-                                                  .comments[i]
-                                                  .authorId
-                                                  .isEmpty ||
-                                              report.comments[i].authorId !=
-                                                  widget.currentUser?.id)
-                                      ? () => _showFlagDialog(
-                                          report,
-                                          comment: report.comments[i],
-                                        )
-                                      : null,
-                                ),
-                                if (i < report.comments.length - 1)
-                                  const Divider(height: 1, indent: 56),
-                              ],
-                            ],
-                          ),
-                        ),
-                      const SizedBox(height: 12),
-                      if (_isGuest)
-                        Card(
-                          key: const ValueKey('guest-comment-gate'),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.lock_outline_rounded,
-                                  size: 20,
-                                  color: c.primary,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    'Masuk untuk mendukung laporan, menulis komentar, atau membalas diskusi.',
-                                    style: TextStyle(
-                                      color: c.textSecondary,
-                                      fontSize: 13,
-                                      height: 1.35,
-                                    ),
-                                  ),
-                                ),
-                                if (widget.onRequestLogin != null) ...[
-                                  const SizedBox(width: 8),
-                                  FilledButton(
-                                    key: const ValueKey(
-                                      'detail-guest-login-button',
-                                    ),
-                                    onPressed: widget.onRequestLogin,
-                                    style: FilledButton.styleFrom(
-                                      minimumSize: const Size(0, 38),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 8,
-                                      ),
-                                    ),
-                                    child: const Text('Masuk'),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        )
-                      else
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                key: const ValueKey('comment-input'),
-                                controller: _commentController,
-                                minLines: 1,
-                                maxLines: 3,
-                                maxLength: 300,
-                                textCapitalization:
-                                    TextCapitalization.sentences,
-                                decoration: const InputDecoration(
-                                  hintText: 'Tulis komentar...',
-                                  counterText: '',
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            SizedBox(
-                              height: 48,
-                              width: 48,
-                              child: IconButton.filled(
-                                tooltip: 'Kirim komentar',
-                                style: IconButton.styleFrom(
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(
-                                      KotaKuLayout.radiusButton,
-                                    ),
-                                  ),
-                                ),
-                                onPressed: _sendComment,
-                                icon: const Icon(Icons.send_rounded, size: 20),
-                              ),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                    _buildStickyBottomBar(
+                      context,
+                      c,
+                      maxContentWidth: maxContentWidth,
+                      horizontalPadding: horizontalPad,
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         );
@@ -503,16 +216,620 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
     );
   }
 
-  Widget _buildMediaSection(CityReport report) {
-    final evidencePhotos = report.assignment?.evidencePhotoPaths ?? const [];
-    if (evidencePhotos.isNotEmpty && report.photoPath != null) {
-      return BeforeAfterSlider(
-        beforePath: report.photoPath!,
-        afterPath: evidencePhotos.first,
+  Widget _buildMobileLayout(
+    BuildContext context,
+    KotaKuColors c,
+    CityReport report, {
+    required bool isAdminViewer,
+  }) {
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 28),
+      children: [
+        _buildMediaSection(report, c),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildBadgesWrap(report),
+              const SizedBox(height: 12),
+              _buildTitleText(report, c),
+              ..._buildRolePanels(report, topSpacing: 12),
+              const SizedBox(height: 10),
+              _buildAuthorMetadataRow(report, c),
+              const SizedBox(height: 14),
+              _buildDescriptionText(report, c),
+              const SizedBox(height: 16),
+              _LocationCard(
+                address: report.address,
+                latitude: report.latitude,
+                longitude: report.longitude,
+              ),
+              const SizedBox(height: 16),
+              _buildVoteAndFlagRow(report, c),
+              const SizedBox(height: KotaKuLayout.sectionGap),
+              _ReportTimeline(
+                status: report.status,
+                createdAt: report.createdAt,
+                assignment: report.assignment,
+              ),
+              const SizedBox(height: KotaKuLayout.sectionGap),
+              _buildCommentsSection(
+                report,
+                c,
+                isAdminViewer: isAdminViewer,
+              ),
+              const SizedBox(height: 12),
+              _buildCommentInputOrGuestGate(context, c),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMediumLayout(
+    KotaKuColors c,
+    CityReport report, {
+    required bool isAdminViewer,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildMediaSection(report, c, rounded: true),
+        const SizedBox(height: 20),
+        _buildBadgesWrap(report),
+        const SizedBox(height: 12),
+        _buildTitleText(report, c),
+        ..._buildRolePanels(report, topSpacing: 12),
+        const SizedBox(height: 10),
+        _buildAuthorMetadataRow(report, c),
+        const SizedBox(height: 14),
+        _buildDescriptionText(report, c),
+        const SizedBox(height: 16),
+        _LocationCard(
+          address: report.address,
+          latitude: report.latitude,
+          longitude: report.longitude,
+        ),
+        const SizedBox(height: 16),
+        _buildVoteAndFlagRow(report, c),
+        const SizedBox(height: KotaKuLayout.sectionGap),
+        _ReportTimeline(
+          status: report.status,
+          createdAt: report.createdAt,
+          assignment: report.assignment,
+        ),
+        const SizedBox(height: KotaKuLayout.sectionGap),
+        _buildCommentsSection(
+          report,
+          c,
+          isAdminViewer: isAdminViewer,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildWideLayout(
+    KotaKuColors c,
+    CityReport report, {
+    required bool isAdminViewer,
+  }) {
+    final rolePanels = _buildRolePanels(report, bottomSpacing: 16);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 7,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildMediaSection(report, c, rounded: true),
+              const SizedBox(height: 20),
+              _buildBadgesWrap(report),
+              const SizedBox(height: 12),
+              _buildTitleText(report, c, fontSize: 20),
+              const SizedBox(height: 12),
+              _buildAuthorMetadataRow(report, c),
+              const SizedBox(height: 16),
+              _buildDescriptionText(report, c),
+              const SizedBox(height: 18),
+              _LocationCard(
+                address: report.address,
+                latitude: report.latitude,
+                longitude: report.longitude,
+              ),
+              const SizedBox(height: 24),
+              _buildCommentsSection(
+                report,
+                c,
+                isAdminViewer: isAdminViewer,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 24),
+        Expanded(
+          flex: 5,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ...rolePanels,
+              _buildWideActionSummaryCard(report, c),
+              const SizedBox(height: 16),
+              _ReportTimeline(
+                status: report.status,
+                createdAt: report.createdAt,
+                assignment: report.assignment,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBadgesWrap(CityReport report) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        StatusBadge(status: report.status),
+        CategoryBadge(category: report.category),
+        SeverityBadge(severity: report.severity),
+        if (report.isPinned) const PinnedBadge(),
+      ],
+    );
+  }
+
+  Widget _buildTitleText(
+    CityReport report,
+    KotaKuColors c, {
+    double fontSize = 18,
+  }) {
+    return Text(
+      report.title,
+      style: TextStyle(
+        color: c.textPrimary,
+        fontSize: fontSize,
+        height: 1.3,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+  }
+
+  Widget _buildDescriptionText(CityReport report, KotaKuColors c) {
+    return Text(
+      report.description,
+      style: TextStyle(
+        color: c.textPrimary,
+        fontSize: 14,
+        height: 1.5,
+      ),
+    );
+  }
+
+  List<Widget> _buildRolePanels(
+    CityReport report, {
+    double topSpacing = 0,
+    double bottomSpacing = 0,
+  }) {
+    final panels = <Widget>[];
+    if (widget.currentUser?.role == UserRole.operator &&
+        !(widget.currentUser?.isSuspended ?? true)) {
+      if (topSpacing > 0) panels.add(SizedBox(height: topSpacing));
+      panels.add(
+        _OperatorActionPanel(
+          report: report,
+          operatorUser: widget.currentUser!,
+          availableOfficers: widget.availableOfficers,
+          store: widget.store,
+        ),
+      );
+      if (bottomSpacing > 0) panels.add(SizedBox(height: bottomSpacing));
+    }
+    if (widget.currentUser?.role == UserRole.admin &&
+        !(widget.currentUser?.isSuspended ?? true) &&
+        !report.isDeleted) {
+      if (topSpacing > 0) panels.add(SizedBox(height: topSpacing));
+      panels.add(
+        _AdminPinPanel(
+          report: report,
+          adminUser: widget.currentUser!,
+          store: widget.store,
+        ),
+      );
+      if (bottomSpacing > 0) panels.add(SizedBox(height: bottomSpacing));
+    }
+    return panels;
+  }
+
+  Widget _buildAuthorMetadataRow(CityReport report, KotaKuColors c) {
+    return Row(
+      children: [
+        AuthorAvatar(
+          name: report.displayAuthorName,
+          initials: report.authorInitials,
+          photoUrl: report.authorPhotoUrl,
+          isAnonymous: report.isAnonymous,
+          size: 34,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    report.isMine && !report.isAnonymous
+                        ? widget.store.activeUserName
+                        : report.displayAuthorName,
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    report.authorHandle,
+                    style: TextStyle(
+                      color: c.textMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${formatReportDateTime(report.createdAt)} · ${_dateLabel(report.createdAt)} · ${report.shortCode}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: c.textMuted,
+                  fontSize: 12,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVoteAndFlagRow(CityReport report, KotaKuColors c) {
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            key: const ValueKey('detail-upvote-button'),
+            onPressed: (_isGuest || report.isMine)
+                ? null
+                : () => widget.store.toggleUpvote(report.id),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: report.isUpvoted ? c.primarySoft : c.surface,
+              foregroundColor: report.isUpvoted ? c.primary : c.textPrimary,
+              side: BorderSide(
+                color: report.isUpvoted ? c.primary : c.border,
+              ),
+            ),
+            icon: Icon(
+              report.isUpvoted
+                  ? Icons.thumb_up_alt_rounded
+                  : Icons.thumb_up_alt_outlined,
+              size: 18,
+            ),
+            label: Text('Dukung (${report.votes})'),
+          ),
+        ),
+        if (!_isGuest) ...[
+          const SizedBox(width: 10),
+          OutlinedButton.icon(
+            onPressed: () => _showFlagDialog(report),
+            icon: const Icon(Icons.flag_outlined, size: 18),
+            label: const Text('Laporkan'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildWideActionSummaryCard(CityReport report, KotaKuColors c) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.thumb_up_alt_outlined,
+                        size: 16,
+                        color: c.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '${report.votes} dukungan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: c.textSecondary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        size: 16,
+                        color: c.textSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '${report.effectiveCommentsCount} komentar',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: c.textSecondary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _buildVoteAndFlagRow(report, c),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCommentsSection(
+    CityReport report,
+    KotaKuColors c, {
+    required bool isAdminViewer,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Komentar',
+              style: TextStyle(
+                color: c.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: c.surfaceSubtle,
+                borderRadius: BorderRadius.circular(KotaKuLayout.radiusChip),
+              ),
+              child: Text(
+                '${report.effectiveCommentsCount}',
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (report.comments.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Text(
+                'Belum ada komentar pada laporan ini.',
+                style: TextStyle(color: c.textMuted, fontSize: 13),
+              ),
+            ),
+          )
+        else
+          Card(
+            child: Column(
+              children: [
+                for (var i = 0; i < report.comments.length; i++) ...[
+                  _CommentTile(
+                    report.comments[i],
+                    onAdminDelete:
+                        isAdminViewer && report.comments[i].id.isNotEmpty
+                        ? () => _confirmAdminDeleteComment(
+                            report,
+                            report.comments[i],
+                          )
+                        : null,
+                    onFlag:
+                        !_isGuest &&
+                            !isAdminViewer &&
+                            report.comments[i].id.isNotEmpty &&
+                            (report.comments[i].authorId.isEmpty ||
+                                report.comments[i].authorId !=
+                                    widget.currentUser?.id)
+                        ? () =>
+                              _showFlagDialog(report, comment: report.comments[i])
+                        : null,
+                  ),
+                  if (i < report.comments.length - 1)
+                    const Divider(height: 1, indent: 56),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildStickyBottomBar(
+    BuildContext context,
+    KotaKuColors c, {
+    required double maxContentWidth,
+    required double horizontalPadding,
+  }) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: Border(top: BorderSide(color: c.border, width: 1)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: 10,
+        ),
+        child: Center(
+          heightFactor: 1.0,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxContentWidth),
+            child: _buildCommentInputOrGuestGate(context, c),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCommentInputOrGuestGate(BuildContext context, KotaKuColors c) {
+    if (_isGuest) {
+      return Card(
+        key: const ValueKey('guest-comment-gate'),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Icon(Icons.lock_outline_rounded, size: 20, color: c.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Masuk untuk mendukung laporan, menulis komentar, atau membalas diskusi.',
+                  style: TextStyle(
+                    color: c.textSecondary,
+                    fontSize: 13,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+              if (widget.onRequestLogin != null) ...[
+                const SizedBox(width: 8),
+                FilledButton(
+                  key: const ValueKey('detail-guest-login-button'),
+                  onPressed: widget.onRequestLogin,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                  ),
+                  child: const Text('Masuk'),
+                ),
+              ],
+            ],
+          ),
+        ),
       );
     }
 
-    return _ReportPhoto(report: report);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: TextField(
+            key: const ValueKey('comment-input'),
+            controller: _commentController,
+            minLines: 1,
+            maxLines: 3,
+            maxLength: 300,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              hintText: 'Tulis komentar...',
+              counterText: '',
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          height: 48,
+          width: 48,
+          child: IconButton.filled(
+            tooltip: 'Kirim komentar',
+            style: IconButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(KotaKuLayout.radiusButton),
+              ),
+            ),
+            onPressed: _sendComment,
+            icon: const Icon(Icons.send_rounded, size: 20),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMediaSection(
+    CityReport report,
+    KotaKuColors c, {
+    bool rounded = false,
+  }) {
+    final evidencePhotos = report.assignment?.evidencePhotoPaths ?? const [];
+    final Widget media = (evidencePhotos.isNotEmpty && report.photoPath != null)
+        ? BeforeAfterSlider(
+            beforePath: report.photoPath!,
+            afterPath: evidencePhotos.first,
+          )
+        : _ReportPhoto(report: report, rounded: rounded);
+
+    if (!rounded) return media;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
+      child: Stack(
+        children: [
+          media,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
+                  border: Border.all(color: c.border, width: 1),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _sendComment() {
@@ -575,6 +892,7 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 640),
       builder: (_) => _EditOwnReportSheet(
         store: widget.store,
         report: report,
@@ -689,9 +1007,13 @@ class _ReportDetailPageState extends State<ReportDetailPage> {
 }
 
 class _ReportPhoto extends StatelessWidget {
-  const _ReportPhoto({required this.report});
+  const _ReportPhoto({
+    required this.report,
+    this.rounded = false,
+  });
 
   final CityReport report;
+  final bool rounded;
 
   @override
   Widget build(BuildContext context) {
@@ -714,7 +1036,9 @@ class _ReportPhoto extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: c.surfaceSubtle,
-        border: Border(bottom: BorderSide(color: c.border, width: 1)),
+        border: rounded
+            ? null
+            : Border(bottom: BorderSide(color: c.border, width: 1)),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1152,14 +1476,19 @@ class _EditOwnReportSheetState extends State<_EditOwnReportSheet> {
         ? _categories
         : [_category, ..._categories];
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        MediaQuery.viewInsetsOf(context).bottom + 20,
-      ),
-      child: SingleChildScrollView(
+    return Align(
+      alignment: Alignment.topCenter,
+      heightFactor: 1.0,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            MediaQuery.viewInsetsOf(context).bottom + 20,
+          ),
+          child: SingleChildScrollView(
         child: Form(
           key: _formKey,
           child: Column(
@@ -1322,6 +1651,8 @@ class _EditOwnReportSheetState extends State<_EditOwnReportSheet> {
               ),
             ],
           ),
+        ),
+      ),
         ),
       ),
     );

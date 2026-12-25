@@ -64,81 +64,130 @@ class NotificationPage extends StatelessWidget {
                   message:
                       'Pembaruan status laporan, penugasan, bukti lapangan, dan moderasi akan tampil di sini.',
                 )
-              : ListView.separated(
-                  itemCount: notifications.length,
-                  separatorBuilder: (_, _) => Divider(height: 1, color: c.border),
-                  itemBuilder: (context, index) {
-                    final item = notifications[index];
-                    return _NotificationTile(
-                      notification: item,
-                      isUnread: !item.isReadBy(userId: userId),
-                      onTap: () {
-                        store.markNotificationAsRead(item.id, userId: userId);
-                        final user = currentUser;
-                        final report = store.reportById(item.reportId);
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth < 680) {
+                      return ListView.separated(
+                        itemCount: notifications.length,
+                        separatorBuilder: (_, _) =>
+                            Divider(height: 1, color: c.border),
+                        itemBuilder: (context, index) => _buildNotificationTile(
+                          context,
+                          notifications[index],
+                          userId: userId,
+                        ),
+                      );
+                    }
 
-                        if (user != null &&
-                            user.role == UserRole.petugas &&
-                            report != null &&
-                            report.assignment?.officerId == user.id) {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => OfficerTaskDetailPage(
-                                store: store,
-                                reportId: item.reportId,
-                                officer: user,
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
+                      children: [
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 780),
+                            child: Card(
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (
+                                    var i = 0;
+                                    i < notifications.length;
+                                    i++
+                                  ) ...[
+                                    _buildNotificationTile(
+                                      context,
+                                      notifications[i],
+                                      userId: userId,
+                                    ),
+                                    if (i < notifications.length - 1)
+                                      Divider(height: 1, color: c.border),
+                                  ],
+                                ],
                               ),
-                            ),
-                          );
-                          return;
-                        }
-
-                        if (user != null &&
-                            (user.role == UserRole.operator ||
-                                user.role == UserRole.admin) &&
-                            item.iconType == 'moderation') {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => OperatorModerationPage(
-                                store: store,
-                                currentUser: user,
-                                authStore: authStore,
-                              ),
-                            ),
-                          );
-                          return;
-                        }
-
-                        if (report == null ||
-                            (report.isDeleted &&
-                                (user == null || user.role == UserRole.warga))) {
-                          ScaffoldMessenger.of(context)
-                            ..clearSnackBars()
-                            ..showSnackBar(
-                              const SnackBar(
-                                content: Text('Laporan sudah tidak tersedia.'),
-                              ),
-                            );
-                          return;
-                        }
-
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ReportDetailPage(
-                              store: store,
-                              reportId: item.reportId,
-                              currentUser: currentUser,
-                              availableOfficers:
-                                  authStore?.activeOfficers ?? const [],
                             ),
                           ),
-                        );
-                      },
+                        ),
+                      ],
                     );
                   },
                 ),
         );
       },
+    );
+  }
+
+  Widget _buildNotificationTile(
+    BuildContext context,
+    AppNotification item, {
+    required String? userId,
+  }) {
+    return _NotificationTile(
+      notification: item,
+      isUnread: !item.isReadBy(userId: userId),
+      onTap: () => _openNotificationTarget(context, item, userId: userId),
+    );
+  }
+
+  void _openNotificationTarget(
+    BuildContext context,
+    AppNotification item, {
+    required String? userId,
+  }) {
+    store.markNotificationAsRead(item.id, userId: userId);
+    final user = currentUser;
+    final report = store.reportById(item.reportId);
+
+    if (user != null &&
+        user.role == UserRole.petugas &&
+        report != null &&
+        report.assignment?.officerId == user.id) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => OfficerTaskDetailPage(
+            store: store,
+            reportId: item.reportId,
+            officer: user,
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (user != null &&
+        (user.role == UserRole.operator || user.role == UserRole.admin) &&
+        item.iconType == 'moderation') {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => OperatorModerationPage(
+            store: store,
+            currentUser: user,
+            authStore: authStore,
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (report == null ||
+        (report.isDeleted && (user == null || user.role == UserRole.warga))) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(content: Text('Laporan sudah tidak tersedia.')),
+        );
+      return;
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReportDetailPage(
+          store: store,
+          reportId: item.reportId,
+          currentUser: currentUser,
+          availableOfficers: authStore?.activeOfficers ?? const [],
+        ),
+      ),
     );
   }
 }

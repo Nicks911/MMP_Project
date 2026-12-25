@@ -8,6 +8,7 @@ import '../state/auth_store.dart';
 import '../state/citizen_store.dart';
 import '../widgets/edit_profile_dialog.dart';
 import '../widgets/empty_state_view.dart';
+import '../widgets/kotaku_adaptive_scaffold.dart';
 import '../widgets/kotaku_bottom_nav_bar.dart';
 import '../widgets/operational_report_card.dart';
 import '../widgets/report_status_style.dart';
@@ -85,78 +86,62 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
     final c = KotaKuColors.of(context);
     final pages = _pagesForRole(widget.user.role);
     final safeIndex = _tab.clamp(0, pages.length - 1);
+    final body = IndexedStack(index: safeIndex, children: pages);
 
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: KotaKuLayout.screenPaddingX,
-        title: ListenableBuilder(
-          listenable: Listenable.merge([widget.reportStore, widget.authStore]),
+    final appBar = AppBar(
+      titleSpacing: KotaKuLayout.screenPaddingX,
+      title: ListenableBuilder(
+        listenable: Listenable.merge([widget.reportStore, widget.authStore]),
+        builder: (context, _) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _titleForRoleTab(widget.user.role, safeIndex),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 18,
+                  height: 1.2,
+                ),
+              ),
+              Text(
+                _dynamicSubtitleForRole(widget.user.role),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: c.textMuted, fontSize: 12),
+              ),
+            ],
+          );
+        },
+      ),
+      actions: [
+        ListenableBuilder(
+          listenable: widget.reportStore,
           builder: (context, _) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            final unreadCount = widget.reportStore
+                .unreadNotificationCountForRole(
+                  widget.user.role,
+                  userId: widget.user.id,
+                );
+            final pendingFlags = widget.reportStore.pendingFlagsCount;
+            return Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  _titleForRoleTab(widget.user.role, safeIndex),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: c.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 18,
-                    height: 1.2,
-                  ),
-                ),
-                Text(
-                  _dynamicSubtitleForRole(widget.user.role),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: c.textMuted, fontSize: 12),
-                ),
-              ],
-            );
-          },
-        ),
-        actions: [
-          ListenableBuilder(
-            listenable: widget.reportStore,
-            builder: (context, _) {
-              final unreadCount = widget.reportStore
-                  .unreadNotificationCountForRole(
-                    widget.user.role,
-                    userId: widget.user.id,
-                  );
-              final pendingFlags = widget.reportStore.pendingFlagsCount;
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.user.role == UserRole.operator)
-                    _AppBarBadgedIconButton(
-                      buttonKey: const ValueKey(
-                        'operator-open-moderation-button',
-                      ),
-                      tooltip: 'Antrean Moderasi',
-                      icon: Icons.shield_outlined,
-                      badgeCount: pendingFlags,
-                      badgeColor: c.danger,
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => OperatorModerationPage(
-                            store: widget.reportStore,
-                            currentUser: widget.user,
-                            authStore: widget.authStore,
-                          ),
-                        ),
-                      ),
-                    ),
+                if (widget.user.role == UserRole.operator)
                   _AppBarBadgedIconButton(
-                    buttonKey: const ValueKey('role-notifications-button'),
-                    tooltip: 'Notifikasi',
-                    icon: Icons.notifications_none_rounded,
-                    badgeCount: unreadCount,
-                    badgeColor: c.primary,
+                    buttonKey: const ValueKey(
+                      'operator-open-moderation-button',
+                    ),
+                    tooltip: 'Antrean Moderasi',
+                    icon: Icons.shield_outlined,
+                    badgeCount: pendingFlags,
+                    badgeColor: c.danger,
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => NotificationPage(
+                        builder: (_) => OperatorModerationPage(
                           store: widget.reportStore,
                           currentUser: widget.user,
                           authStore: widget.authStore,
@@ -164,24 +149,51 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
                       ),
                     ),
                   ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: IndexedStack(index: safeIndex, children: pages),
-      bottomNavigationBar: ListenableBuilder(
-        listenable: widget.reportStore,
-        builder: (context, _) {
-          final navSpec = _navSpecForRole(widget.user.role);
-          final centerTabIndex = navSpec.leftItems.length;
-          final int? selectedSideIndex = safeIndex == centerTabIndex
-              ? null
-              : (safeIndex < centerTabIndex ? safeIndex : safeIndex - 1);
+                _AppBarBadgedIconButton(
+                  buttonKey: const ValueKey('role-notifications-button'),
+                  tooltip: 'Notifikasi',
+                  icon: Icons.notifications_none_rounded,
+                  badgeCount: unreadCount,
+                  badgeColor: c.primary,
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NotificationPage(
+                        store: widget.reportStore,
+                        currentUser: widget.user,
+                        authStore: widget.authStore,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(width: 4),
+      ],
+    );
 
-          return KotaKuBottomNavBar(
+    return ListenableBuilder(
+      listenable: widget.reportStore,
+      child: body,
+      builder: (context, cachedBody) {
+        final navSpec = _navSpecForRole(widget.user.role);
+        final centerTabIndex = navSpec.leftItems.length;
+        final int? selectedSideIndex = safeIndex == centerTabIndex
+            ? null
+            : (safeIndex < centerTabIndex ? safeIndex : safeIndex - 1);
+        final sidebarSpec = _sidebarSpecForRole(widget.user.role, safeIndex);
+
+        return KotaKuAdaptiveScaffold(
+          appBar: appBar,
+          sidebarBrandTitle: 'KotaKu Lapor',
+          sidebarSubtitle: widget.user.role.label,
+          destinations: sidebarSpec.destinations,
+          selectedIndex: sidebarSpec.selectedIndex,
+          onDestinationSelected: (sidebarIndex) =>
+              _selectTab(sidebarSpec.pageIndices[sidebarIndex]),
+          body: cachedBody!,
+          mobileBottomNavBar: KotaKuBottomNavBar(
             leftItems: navSpec.leftItems,
             rightItems: navSpec.rightItems,
             selectedSideIndex: selectedSideIndex,
@@ -200,10 +212,123 @@ class _RoleDashboardShellState extends State<RoleDashboardShell> {
               badgeCount: navSpec.centerBadgeCount,
               onTap: () => _selectTab(centerTabIndex),
             ),
-          );
+          ),
+        );
+      },
+    );
+  }
+
+  _RoleSidebarSpec _sidebarSpecForRole(UserRole role, int safePageIndex) {
+    return switch (role) {
+      UserRole.operator => _RoleSidebarSpec(
+        destinations: [
+          const KotaKuSidebarDestination(
+            icon: Icons.dashboard_outlined,
+            selectedIcon: Icons.dashboard_rounded,
+            label: 'Pantau',
+          ),
+          const KotaKuSidebarDestination(
+            icon: Icons.map_outlined,
+            selectedIcon: Icons.map_rounded,
+            label: 'Peta',
+          ),
+          KotaKuSidebarDestination(
+            key: const ValueKey('role-center-action'),
+            icon: Icons.assignment_ind_outlined,
+            selectedIcon: Icons.assignment_ind_rounded,
+            label: 'Penugasan',
+            badgeCount: widget.reportStore.pendingAssignmentCount,
+          ),
+          KotaKuSidebarDestination(
+            icon: Icons.fact_check_outlined,
+            selectedIcon: Icons.fact_check_rounded,
+            label: 'Verifikasi',
+            badgeCount: widget.reportStore.awaitingVerificationCount,
+          ),
+          const KotaKuSidebarDestination(
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_rounded,
+            label: 'Profil',
+          ),
+        ],
+        pageIndices: const [0, 1, 2, 3, 4],
+        selectedIndex: safePageIndex,
+      ),
+      UserRole.petugas => _RoleSidebarSpec(
+        destinations: [
+          KotaKuSidebarDestination(
+            key: const ValueKey('role-center-action'),
+            icon: Icons.engineering_outlined,
+            selectedIcon: Icons.engineering_rounded,
+            label: 'Tugas',
+            badgeCount: widget.reportStore.activeTaskCountForOfficer(
+              widget.user.id,
+            ),
+          ),
+          const KotaKuSidebarDestination(
+            icon: Icons.history_rounded,
+            selectedIcon: Icons.history_rounded,
+            label: 'Riwayat',
+          ),
+          const KotaKuSidebarDestination(
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_rounded,
+            label: 'Profil',
+          ),
+        ],
+        pageIndices: const [1, 0, 2],
+        selectedIndex: switch (safePageIndex) {
+          1 => 0,
+          0 => 1,
+          _ => 2,
         },
       ),
-    );
+      UserRole.admin => _RoleSidebarSpec(
+        destinations: [
+          const KotaKuSidebarDestination(
+            icon: Icons.bar_chart_outlined,
+            selectedIcon: Icons.bar_chart_rounded,
+            label: 'Statistik',
+          ),
+          const KotaKuSidebarDestination(
+            icon: Icons.home_outlined,
+            selectedIcon: Icons.home_rounded,
+            label: 'Laporan',
+          ),
+          KotaKuSidebarDestination(
+            key: const ValueKey('role-center-action'),
+            icon: Icons.gavel_outlined,
+            selectedIcon: Icons.gavel_rounded,
+            label: 'Moderasi',
+            badgeCount: widget.reportStore.escalatedFlagsCount,
+          ),
+          const KotaKuSidebarDestination(
+            icon: Icons.manage_accounts_outlined,
+            selectedIcon: Icons.manage_accounts_rounded,
+            label: 'Akun',
+          ),
+          const KotaKuSidebarDestination(
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_rounded,
+            label: 'Profil',
+          ),
+        ],
+        pageIndices: const [0, 1, 2, 3, 4],
+        selectedIndex: safePageIndex,
+      ),
+      UserRole.warga => const _RoleSidebarSpec(
+        destinations: [
+          KotaKuSidebarDestination(
+            key: ValueKey('role-center-action'),
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_rounded,
+            label: 'Profil',
+          ),
+        ],
+        pageIndices: [0],
+        selectedIndex: 0,
+      ),
+    };
   }
 
   String _dynamicSubtitleForRole(UserRole role) {
@@ -472,6 +597,45 @@ class _RoleNavSpec {
   final int centerBadgeCount;
 }
 
+class _RoleSidebarSpec {
+  const _RoleSidebarSpec({
+    required this.destinations,
+    required this.pageIndices,
+    required this.selectedIndex,
+  });
+
+  final List<KotaKuSidebarDestination> destinations;
+  final List<int> pageIndices;
+  final int selectedIndex;
+}
+
+class _PairedRow extends StatelessWidget {
+  const _PairedRow({
+    required this.left,
+    this.right,
+    this.bottomSpacing = 0,
+  });
+
+  final Widget left;
+  final Widget? right;
+  final double bottomSpacing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomSpacing),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: left),
+          const SizedBox(width: KotaKuLayout.cardGap),
+          Expanded(child: right ?? const SizedBox.shrink()),
+        ],
+      ),
+    );
+  }
+}
+
 class _ReportsMonitorTab extends StatefulWidget {
   const _ReportsMonitorTab({
     required this.title,
@@ -640,425 +804,544 @@ class _ReportsMonitorTabState extends State<_ReportsMonitorTab> {
     }
   }
 
+  Widget _buildOperationalCard(BuildContext context, CityReport report) {
+    final actor = widget.currentUser;
+    final isOperator =
+        actor?.role == UserRole.operator && !(actor?.isSuspended ?? true);
+    final isAdmin =
+        actor?.role == UserRole.admin && !(actor?.isSuspended ?? true);
+    final assignment = report.assignment;
+    final canAssign =
+        isOperator &&
+        (report.status == ReportStatus.reported ||
+            (report.status == ReportStatus.inProgress &&
+                (assignment == null ||
+                    assignment.status == AssignmentStatus.pendingAcceptance)));
+    final footerActions = <Widget>[
+      if (isOperator &&
+          assignment?.status == AssignmentStatus.awaitingVerification)
+        FilledButton.tonalIcon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => OperatorVerificationPage(
+                store: widget.store,
+                reportId: report.id,
+                operatorUser: actor!,
+              ),
+            ),
+          ),
+          icon: const Icon(Icons.fact_check_outlined, size: 16),
+          label: const Text('Verifikasi Bukti'),
+        )
+      else if (canAssign)
+        FilledButton.tonalIcon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => OperatorAssignmentPage(
+                store: widget.store,
+                reportId: report.id,
+                operatorUser: actor!,
+                availableOfficers:
+                    widget.authStore?.activeOfficers ?? const [],
+              ),
+            ),
+          ),
+          icon: const Icon(Icons.assignment_ind_outlined, size: 16),
+          label: Text(assignment == null ? 'Tugaskan' : 'Ubah Tugas'),
+        ),
+      if (isAdmin)
+        OutlinedButton.icon(
+          key: ValueKey('admin-pin-${report.id}'),
+          onPressed: () {
+            final wasPinned = report.isPinned;
+            final ok = widget.store.toggleReportPinByAdmin(
+              reportId: report.id,
+              adminUser: actor!,
+            );
+            if (!ok) return;
+            ScaffoldMessenger.of(context)
+              ..clearSnackBars()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    wasPinned
+                        ? 'Sematan laporan dilepas.'
+                        : 'Laporan disematkan sebagai prioritas.',
+                  ),
+                ),
+              );
+          },
+          icon: Icon(
+            report.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+            size: 16,
+          ),
+          label: Text(report.isPinned ? 'Lepas Sematan' : 'Sematkan'),
+        ),
+    ];
+    return OperationalReportCard(
+      report: report,
+      distanceMeters: _distanceToReport(report),
+      footerActions: footerActions,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ReportDetailPage(
+            store: widget.store,
+            reportId: report.id,
+            currentUser: widget.currentUser,
+            availableOfficers: widget.authStore?.activeOfficers ?? const [],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
-    return Column(
-      children: [
-        Container(
-          color: c.surface,
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const ValueKey('operator-feed-search'),
-                  controller: _searchController,
-                  onChanged: (_) {
-                    setState(() => _visibleCount = _pageSize);
-                    _resetScrollToTop();
-                  },
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: 'Cari laporan, jalan, atau petugas...',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    suffixIcon: _searchController.text.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Hapus pencarian',
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _visibleCount = _pageSize);
-                            },
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              PopupMenuButton<String>(
-                key: const ValueKey('operator-feed-filter-menu'),
-                tooltip: 'Filter status, jarak & urutan',
-                onSelected: _selectMenuOption,
-                itemBuilder: (context) => [
-                  PopupMenuItem<String>(
-                    enabled: false,
-                    child: Text(
-                      'FILTER STATUS',
-                      style: TextStyle(
-                        color: c.textMuted,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'status:all',
-                    child: Text('Semua status'),
-                  ),
-                  for (final status in ReportStatus.values)
-                    PopupMenuItem(
-                      value: 'status:${status.name}',
-                      child: Text(status.label),
-                    ),
-                  const PopupMenuDivider(),
-                  PopupMenuItem<String>(
-                    enabled: false,
-                    child: Text(
-                      'FILTER JARAK',
-                      style: TextStyle(
-                        color: c.textMuted,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'dist:all',
-                    child: Text('Semua jarak'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'dist:500',
-                    child: Text('≤ 500 m'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'dist:1000',
-                    child: Text('≤ 1 km'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'dist:2000',
-                    child: Text('≤ 2 km'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'dist:5000',
-                    child: Text('≤ 5 km'),
-                  ),
-                  const PopupMenuDivider(),
-                  PopupMenuItem<String>(
-                    enabled: false,
-                    child: Text(
-                      'URUTKAN',
-                      style: TextStyle(
-                        color: c.textMuted,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'sort:Terbaru',
-                    child: Text('Terbaru'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'sort:Terdekat',
-                    child: Text('Terdekat'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'sort:Dukungan terbanyak',
-                    child: Text('Dukungan terbanyak'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'sort:Keparahan tertinggi',
-                    child: Text('Keparahan tertinggi'),
-                  ),
-                ],
-                child: Container(
-                  height: 44,
-                  width: 44,
-                  decoration: BoxDecoration(
-                    color: _hasActiveFilters ? c.primarySoft : c.surface,
-                    border: Border.all(
-                      color: _hasActiveFilters ? c.primary : c.border,
-                    ),
-                    borderRadius: BorderRadius.circular(
-                      KotaKuLayout.radiusButton,
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.tune_rounded,
-                    color: _hasActiveFilters ? c.primary : c.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Container(
-          decoration: BoxDecoration(
-            color: c.surface,
-            border: Border(bottom: BorderSide(color: c.border, width: 1)),
-          ),
-          height: 46,
-          child: ListView.separated(
-            key: const ValueKey('operator-feed-category-list'),
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            scrollDirection: Axis.horizontal,
-            itemCount: _categories.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final item = _categories[index];
-              final selected = _category == item;
-              return ChoiceChip(
-                key: ValueKey('operator-feed-cat-$item'),
-                label: Text(item),
-                selected: selected,
-                onSelected: (_) {
-                  setState(() {
-                    _category = item;
-                    _visibleCount = _pageSize;
-                  });
-                  _resetScrollToTop();
-                },
-                showCheckmark: false,
-                selectedColor: c.primarySoft,
-                backgroundColor: c.surfaceSubtle,
-                side: BorderSide(
-                  color: selected ? c.primary : Colors.transparent,
-                ),
-                labelStyle: TextStyle(
-                  color: selected ? c.primary : c.textSecondary,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  fontSize: 12,
-                ),
-              );
-            },
-          ),
-        ),
-        if (_hasActiveFilters)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                  if (_statusFilter != null)
-                    InputChip(
-                      label: Text('Status: ${_statusFilter!.label}'),
-                      onDeleted: () {
-                        setState(() => _statusFilter = null);
-                        widget.externalStatusFilter?.value = null;
-                      },
-                    ),
-                if (_maxDistanceMeters != null)
-                  InputChip(
-                    label: Text('Jarak: ${_distanceLabel(_maxDistanceMeters!)}'),
-                    onDeleted: () => setState(() => _maxDistanceMeters = null),
-                  ),
-                if (_sortBy != 'Terbaru')
-                  InputChip(
-                    label: Text('Urut: $_sortBy'),
-                    onDeleted: () => setState(() => _sortBy = 'Terbaru'),
-                  ),
-              ],
-            ),
-          ),
-        Expanded(
-          child: ListenableBuilder(
-            listenable: widget.store,
-            builder: (context, _) {
-              final allMatched = _filteredReports();
-              final shownCount = allMatched.length < _visibleCount
-                  ? allMatched.length
-                  : _visibleCount;
-              final hasMore = allMatched.length > shownCount;
-              final remaining = allMatched.length - shownCount;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 840;
+        final isTwoColumn = constraints.maxWidth >= 960;
+        final horizontalPad = isWide ? 24.0 : 16.0;
 
-              return RefreshIndicator(
-                color: c.primary,
-                onRefresh: _onRefresh,
-                child: ListView.builder(
-                  key: const ValueKey('operator-feed-list'),
-                  controller: _scrollController,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                  itemCount: allMatched.isEmpty
-                      ? 2
-                      : shownCount + 1 + (hasMore ? 1 : 0),
-                  itemBuilder: (context, index) {
-                    if (index == 0) {
-                      if (widget.showOperatorKpiStrip) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _OperatorKpiStrip(
-                                store: widget.store,
-                                onOpenAssignQueue: widget.onOpenAssignQueue,
-                                onOpenVerifyQueue: widget.onOpenVerifyQueue,
-                                onOpenModeration: widget.currentUser == null
-                                    ? null
-                                    : () => Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) => OperatorModerationPage(
-                                            store: widget.store,
-                                            currentUser: widget.currentUser!,
-                                            authStore: widget.authStore,
-                                          ),
-                                        ),
+        return Column(
+          children: [
+            Container(
+              color: c.surface,
+              width: double.infinity,
+              padding: EdgeInsets.fromLTRB(
+                horizontalPad,
+                10,
+                horizontalPad,
+                8,
+              ),
+              child: Center(
+                heightFactor: 1.0,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1120),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('operator-feed-search'),
+                          controller: _searchController,
+                          onChanged: (_) {
+                            setState(() => _visibleCount = _pageSize);
+                            _resetScrollToTop();
+                          },
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            hintText: 'Cari laporan, jalan, atau petugas...',
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            suffixIcon: _searchController.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    tooltip: 'Hapus pencarian',
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => _visibleCount = _pageSize);
+                                    },
+                                    icon: const Icon(Icons.close_rounded),
+                                  ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      PopupMenuButton<String>(
+                        key: const ValueKey('operator-feed-filter-menu'),
+                        tooltip: 'Filter status, jarak & urutan',
+                        onSelected: _selectMenuOption,
+                        itemBuilder: (context) => [
+                          PopupMenuItem<String>(
+                            enabled: false,
+                            child: Text(
+                              'FILTER STATUS',
+                              style: TextStyle(
+                                color: c.textMuted,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'status:all',
+                            child: Text('Semua status'),
+                          ),
+                          for (final status in ReportStatus.values)
+                            PopupMenuItem(
+                              value: 'status:${status.name}',
+                              child: Text(status.label),
+                            ),
+                          const PopupMenuDivider(),
+                          PopupMenuItem<String>(
+                            enabled: false,
+                            child: Text(
+                              'FILTER JARAK',
+                              style: TextStyle(
+                                color: c.textMuted,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'dist:all',
+                            child: Text('Semua jarak'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'dist:500',
+                            child: Text('≤ 500 m'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'dist:1000',
+                            child: Text('≤ 1 km'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'dist:2000',
+                            child: Text('≤ 2 km'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'dist:5000',
+                            child: Text('≤ 5 km'),
+                          ),
+                          const PopupMenuDivider(),
+                          PopupMenuItem<String>(
+                            enabled: false,
+                            child: Text(
+                              'URUTKAN',
+                              style: TextStyle(
+                                color: c.textMuted,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'sort:Terbaru',
+                            child: Text('Terbaru'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'sort:Terdekat',
+                            child: Text('Terdekat'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'sort:Dukungan terbanyak',
+                            child: Text('Dukungan terbanyak'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'sort:Keparahan tertinggi',
+                            child: Text('Keparahan tertinggi'),
+                          ),
+                        ],
+                        child: Container(
+                          height: 44,
+                          width: 44,
+                          decoration: BoxDecoration(
+                            color: _hasActiveFilters
+                                ? c.primarySoft
+                                : c.surface,
+                            border: Border.all(
+                              color: _hasActiveFilters ? c.primary : c.border,
+                            ),
+                            borderRadius: BorderRadius.circular(
+                              KotaKuLayout.radiusButton,
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.tune_rounded,
+                            color: _hasActiveFilters
+                                ? c.primary
+                                : c.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: c.surface,
+                border: Border(bottom: BorderSide(color: c.border, width: 1)),
+              ),
+              height: 46,
+              child: Center(
+                heightFactor: 1.0,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1120),
+                  child: ListView.separated(
+                    key: const ValueKey('operator-feed-category-list'),
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad,
+                      0,
+                      horizontalPad,
+                      8,
+                    ),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _categories.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (context, index) {
+                      final item = _categories[index];
+                      final selected = _category == item;
+                      return ChoiceChip(
+                        key: ValueKey('operator-feed-cat-$item'),
+                        label: Text(item),
+                        selected: selected,
+                        onSelected: (_) {
+                          setState(() {
+                            _category = item;
+                            _visibleCount = _pageSize;
+                          });
+                          _resetScrollToTop();
+                        },
+                        showCheckmark: false,
+                        selectedColor: c.primarySoft,
+                        backgroundColor: c.surfaceSubtle,
+                        side: BorderSide(
+                          color: selected ? c.primary : Colors.transparent,
+                        ),
+                        labelStyle: TextStyle(
+                          color: selected ? c.primary : c.textSecondary,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w500,
+                          fontSize: 12,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+            if (_hasActiveFilters)
+              Center(
+                heightFactor: 1.0,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1120),
+                  child: Container(
+                    width: double.infinity,
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad,
+                      8,
+                      horizontalPad,
+                      0,
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        if (_statusFilter != null)
+                          InputChip(
+                            label: Text('Status: ${_statusFilter!.label}'),
+                            onDeleted: () {
+                              setState(() => _statusFilter = null);
+                              widget.externalStatusFilter?.value = null;
+                            },
+                          ),
+                        if (_maxDistanceMeters != null)
+                          InputChip(
+                            label: Text(
+                              'Jarak: ${_distanceLabel(_maxDistanceMeters!)}',
+                            ),
+                            onDeleted: () =>
+                                setState(() => _maxDistanceMeters = null),
+                          ),
+                        if (_sortBy != 'Terbaru')
+                          InputChip(
+                            label: Text('Urut: $_sortBy'),
+                            onDeleted: () =>
+                                setState(() => _sortBy = 'Terbaru'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: widget.store,
+                builder: (context, _) {
+                  final allMatched = _filteredReports();
+                  final shownCount = allMatched.length < _visibleCount
+                      ? allMatched.length
+                      : _visibleCount;
+                  final hasMore = allMatched.length > shownCount;
+                  final remaining = allMatched.length - shownCount;
+                  final cardRowCount = isTwoColumn
+                      ? (shownCount + 1) ~/ 2
+                      : shownCount;
+
+                  return RefreshIndicator(
+                    color: c.primary,
+                    onRefresh: _onRefresh,
+                    child: ListView.builder(
+                      key: const ValueKey('operator-feed-list'),
+                      controller: _scrollController,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.fromLTRB(
+                        horizontalPad,
+                        12,
+                        horizontalPad,
+                        28,
+                      ),
+                      itemCount: allMatched.isEmpty
+                          ? 2
+                          : cardRowCount + 1 + (hasMore ? 1 : 0),
+                      itemBuilder: (context, index) {
+                        if (index == 0) {
+                          return Center(
+                            heightFactor: 1.0,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                maxWidth: 1120,
+                              ),
+                              child: widget.showOperatorKpiStrip
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 12,
                                       ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          _OperatorKpiStrip(
+                                            store: widget.store,
+                                            onOpenAssignQueue:
+                                                widget.onOpenAssignQueue,
+                                            onOpenVerifyQueue:
+                                                widget.onOpenVerifyQueue,
+                                            onOpenModeration:
+                                                widget.currentUser == null
+                                                ? null
+                                                : () => Navigator.of(context)
+                                                      .push(
+                                                        MaterialPageRoute<void>(
+                                                          builder: (_) =>
+                                                              OperatorModerationPage(
+                                                                store: widget
+                                                                    .store,
+                                                                currentUser: widget
+                                                                    .currentUser!,
+                                                                authStore: widget
+                                                                    .authStore,
+                                                              ),
+                                                        ),
+                                                      ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            'Menampilkan ${allMatched.length} laporan',
+                                            style: TextStyle(
+                                              color: c.textMuted,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 12,
+                                      ),
+                                      child: _RoleHeaderCard(
+                                        title: widget.title,
+                                        subtitle:
+                                            '${widget.subtitle} (${allMatched.length} laporan)',
+                                        accentColor: widget.accentColor,
+                                      ),
+                                    ),
+                            ),
+                          );
+                        }
+                        if (allMatched.isEmpty) {
+                          return Center(
+                            heightFactor: 1.0,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                maxWidth: 1120,
                               ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Menampilkan ${allMatched.length} laporan',
-                                style: TextStyle(
-                                  color: c.textMuted,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: _RoleHeaderCard(
-                          title: widget.title,
-                          subtitle:
-                              '${widget.subtitle} (${allMatched.length} laporan)',
-                          accentColor: widget.accentColor,
-                        ),
-                      );
-                    }
-                    if (allMatched.isEmpty) {
-                      return const EmptyStateView(
-                        icon: Icons.search_off_rounded,
-                        title: 'Laporan tidak ditemukan',
-                        message:
-                            'Ubah kata kunci pencarian atau reset filter kategori/status/jarak.',
-                      );
-                    }
-                    if (hasMore && index == shownCount + 1) {
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: OutlinedButton.icon(
-                          key: const ValueKey('operator-feed-load-more'),
-                          onPressed: () =>
-                              setState(() => _visibleCount += _pageSize),
-                          icon: const Icon(Icons.expand_more_rounded),
-                          label: Text(
-                            'Muat lebih banyak ($remaining tersisa)',
-                          ),
-                        ),
-                      );
-                    }
-                    final report = allMatched[index - 1];
-                    final actor = widget.currentUser;
-                    final isOperator =
-                        actor?.role == UserRole.operator &&
-                        !(actor?.isSuspended ?? true);
-                    final isAdmin =
-                        actor?.role == UserRole.admin &&
-                        !(actor?.isSuspended ?? true);
-                    final assignment = report.assignment;
-                    final canAssign =
-                        isOperator &&
-                        (report.status == ReportStatus.reported ||
-                            (report.status == ReportStatus.inProgress &&
-                                (assignment == null ||
-                                    assignment.status ==
-                                        AssignmentStatus.pendingAcceptance)));
-                    final footerActions = <Widget>[
-                      if (isOperator &&
-                          assignment?.status ==
-                              AssignmentStatus.awaitingVerification)
-                        FilledButton.tonalIcon(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => OperatorVerificationPage(
-                                store: widget.store,
-                                reportId: report.id,
-                                operatorUser: actor!,
+                              child: const EmptyStateView(
+                                icon: Icons.search_off_rounded,
+                                title: 'Laporan tidak ditemukan',
+                                message:
+                                    'Ubah kata kunci pencarian atau reset filter kategori/status/jarak.',
                               ),
                             ),
-                          ),
-                          icon: const Icon(Icons.fact_check_outlined, size: 16),
-                          label: const Text('Verifikasi Bukti'),
-                        )
-                      else if (canAssign)
-                        FilledButton.tonalIcon(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => OperatorAssignmentPage(
-                                store: widget.store,
-                                reportId: report.id,
-                                operatorUser: actor!,
-                                availableOfficers:
-                                    widget.authStore?.activeOfficers ?? const [],
+                          );
+                        }
+                        if (hasMore && index == cardRowCount + 1) {
+                          return Center(
+                            heightFactor: 1.0,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                maxWidth: 1120,
                               ),
-                            ),
-                          ),
-                          icon: const Icon(
-                            Icons.assignment_ind_outlined,
-                            size: 16,
-                          ),
-                          label: Text(
-                            assignment == null ? 'Tugaskan' : 'Ubah Tugas',
-                          ),
-                        ),
-                      if (isAdmin)
-                        OutlinedButton.icon(
-                          key: ValueKey('admin-pin-${report.id}'),
-                          onPressed: () {
-                            final wasPinned = report.isPinned;
-                            final ok = widget.store.toggleReportPinByAdmin(
-                              reportId: report.id,
-                              adminUser: actor!,
-                            );
-                            if (!ok) return;
-                            ScaffoldMessenger.of(context)
-                              ..clearSnackBars()
-                              ..showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    wasPinned
-                                        ? 'Sematan laporan dilepas.'
-                                        : 'Laporan disematkan sebagai prioritas.',
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: SizedBox(
+                                  width: isWide ? null : double.infinity,
+                                  child: OutlinedButton.icon(
+                                    key: const ValueKey(
+                                      'operator-feed-load-more',
+                                    ),
+                                    onPressed: () => setState(
+                                      () => _visibleCount += _pageSize,
+                                    ),
+                                    icon: const Icon(Icons.expand_more_rounded),
+                                    label: Text(
+                                      'Muat lebih banyak ($remaining tersisa)',
+                                    ),
                                   ),
                                 ),
-                              );
-                          },
-                          icon: Icon(
-                            report.isPinned
-                                ? Icons.push_pin_rounded
-                                : Icons.push_pin_outlined,
-                            size: 16,
+                              ),
+                            ),
+                          );
+                        }
+                        if (!isTwoColumn) {
+                          final report = allMatched[index - 1];
+                          return Center(
+                            heightFactor: 1.0,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                maxWidth: 1120,
+                              ),
+                              child: _buildOperationalCard(context, report),
+                            ),
+                          );
+                        }
+                        final leftIndex = (index - 1) * 2;
+                        final leftReport = allMatched[leftIndex];
+                        final rightReport = leftIndex + 1 < shownCount
+                            ? allMatched[leftIndex + 1]
+                            : null;
+                        return Center(
+                          heightFactor: 1.0,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1120),
+                            child: _PairedRow(
+                              left: _buildOperationalCard(context, leftReport),
+                              right: rightReport != null
+                                  ? _buildOperationalCard(context, rightReport)
+                                  : null,
+                            ),
                           ),
-                          label: Text(
-                            report.isPinned ? 'Lepas Sematan' : 'Sematkan',
-                          ),
-                        ),
-                    ];
-                    return OperationalReportCard(
-                      report: report,
-                      distanceMeters: _distanceToReport(report),
-                      footerActions: footerActions,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ReportDetailPage(
-                            store: widget.store,
-                            reportId: report.id,
-                            currentUser: widget.currentUser,
-                            availableOfficers:
-                                widget.authStore?.activeOfficers ?? const [],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              );
-            },
-          ),
-        ),
-      ],
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1226,6 +1509,27 @@ class _OperatorAssignmentQueueTabState
     );
   }
 
+  Widget _buildAssignCard(CityReport report) {
+    final canEdit = !widget.operatorUser.isSuspended;
+    return OperationalReportCard(
+      report: report,
+      onTap: () => _openDetail(report),
+      footerActions: [
+        if (canEdit)
+          FilledButton.icon(
+            key: ValueKey('queue-assign-${report.id}'),
+            onPressed: () => _openAssignment(report),
+            icon: const Icon(Icons.assignment_ind_outlined, size: 16),
+            label: Text(
+              report.assignment == null
+                  ? 'Tugaskan ke Petugas'
+                  : 'Ubah Penugasan Petugas',
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
@@ -1238,82 +1542,130 @@ class _OperatorAssignmentQueueTabState
             ? unassigned
             : pendingAccept;
 
-        return Column(
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: c.surface,
-                border: Border(bottom: BorderSide(color: c.border)),
-              ),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  ChoiceChip(
-                    key: const ValueKey('assign-tab-unassigned'),
-                    label: Text('Siap Ditugaskan (${unassigned.length})'),
-                    selected: _filter == _AssignQueueFilter.unassigned,
-                    onSelected: (_) => setState(
-                      () => _filter = _AssignQueueFilter.unassigned,
-                    ),
-                    showCheckmark: false,
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 840;
+            final isTwoColumn = constraints.maxWidth >= 960;
+            final horizontalPad = isWide ? 24.0 : 16.0;
+            final rowCount = isTwoColumn
+                ? (items.length + 1) ~/ 2
+                : items.length;
+
+            return Column(
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: horizontalPad,
+                    vertical: 8,
                   ),
-                  ChoiceChip(
-                    key: const ValueKey('assign-tab-pending'),
-                    label: Text('Menunggu Petugas (${pendingAccept.length})'),
-                    selected: _filter == _AssignQueueFilter.pendingAcceptance,
-                    onSelected: (_) => setState(
-                      () => _filter = _AssignQueueFilter.pendingAcceptance,
-                    ),
-                    showCheckmark: false,
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    border: Border(bottom: BorderSide(color: c.border)),
                   ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: items.isEmpty
-                  ? EmptyStateView(
-                      icon: Icons.assignment_turned_in_outlined,
-                      title: _filter == _AssignQueueFilter.unassigned
-                          ? 'Semua laporan sudah ditugaskan'
-                          : 'Belum ada penugasan menunggu konfirmasi',
-                      message: _filter == _AssignQueueFilter.unassigned
-                          ? 'Tidak ada laporan baru yang menunggu penugasan Petugas.'
-                          : 'Semua penugasan aktif telah diterima oleh Petugas.',
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                      itemCount: items.length,
-                      itemBuilder: (context, index) {
-                        final report = items[index];
-                        final canEdit =
-                            !widget.operatorUser.isSuspended;
-                        return OperationalReportCard(
-                          report: report,
-                          onTap: () => _openDetail(report),
-                          footerActions: [
-                            if (canEdit)
-                              FilledButton.icon(
-                                key: ValueKey('queue-assign-${report.id}'),
-                                onPressed: () => _openAssignment(report),
-                                icon: const Icon(
-                                  Icons.assignment_ind_outlined,
-                                  size: 16,
+                  child: Center(
+                    heightFactor: 1.0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1120),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            ChoiceChip(
+                              key: const ValueKey('assign-tab-unassigned'),
+                              label: Text(
+                                'Siap Ditugaskan (${unassigned.length})',
+                              ),
+                              selected:
+                                  _filter == _AssignQueueFilter.unassigned,
+                              onSelected: (_) => setState(
+                                () => _filter = _AssignQueueFilter.unassigned,
+                              ),
+                              showCheckmark: false,
+                            ),
+                            ChoiceChip(
+                              key: const ValueKey('assign-tab-pending'),
+                              label: Text(
+                                'Menunggu Petugas (${pendingAccept.length})',
+                              ),
+                              selected:
+                                  _filter ==
+                                  _AssignQueueFilter.pendingAcceptance,
+                              onSelected: (_) => setState(
+                                () => _filter =
+                                    _AssignQueueFilter.pendingAcceptance,
+                              ),
+                              showCheckmark: false,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: items.isEmpty
+                      ? Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1120),
+                            child: EmptyStateView(
+                              icon: Icons.assignment_turned_in_outlined,
+                              title: _filter == _AssignQueueFilter.unassigned
+                                  ? 'Semua laporan sudah ditugaskan'
+                                  : 'Belum ada penugasan menunggu konfirmasi',
+                              message: _filter == _AssignQueueFilter.unassigned
+                                  ? 'Tidak ada laporan baru yang menunggu penugasan Petugas.'
+                                  : 'Semua penugasan aktif telah diterima oleh Petugas.',
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPad,
+                            12,
+                            horizontalPad,
+                            28,
+                          ),
+                          itemCount: rowCount,
+                          itemBuilder: (context, index) {
+                            if (!isTwoColumn) {
+                              return Center(
+                                heightFactor: 1.0,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 1120,
+                                  ),
+                                  child: _buildAssignCard(items[index]),
                                 ),
-                                label: Text(
-                                  report.assignment == null
-                                      ? 'Tugaskan ke Petugas'
-                                      : 'Ubah Penugasan Petugas',
+                              );
+                            }
+                            final leftIndex = index * 2;
+                            final left = items[leftIndex];
+                            final right = leftIndex + 1 < items.length
+                                ? items[leftIndex + 1]
+                                : null;
+                            return Center(
+                              heightFactor: 1.0,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 1120,
+                                ),
+                                child: _PairedRow(
+                                  left: _buildAssignCard(left),
+                                  right: right != null
+                                      ? _buildAssignCard(right)
+                                      : null,
                                 ),
                               ),
-                          ],
-                        );
-                      },
-                    ),
-            ),
-          ],
+                            );
+                          },
+                        ),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -1367,6 +1719,35 @@ class _OperatorVerificationQueueTabState
     );
   }
 
+  Widget _buildVerifyCard(CityReport report) {
+    final isAwaiting =
+        report.assignment?.status == AssignmentStatus.awaitingVerification;
+    return OperationalReportCard(
+      report: report,
+      onTap: () => _openDetail(report),
+      footerActions: [
+        if (!widget.operatorUser.isSuspended && isAwaiting)
+          FilledButton.icon(
+            key: ValueKey('queue-verify-${report.id}'),
+            onPressed: () => _openVerification(report),
+            icon: const Icon(Icons.fact_check_outlined, size: 16),
+            label: const Text('Verifikasi & Ubah Status'),
+          )
+        else
+          OutlinedButton.icon(
+            key: ValueKey('queue-verify-${report.id}'),
+            onPressed: () => _openVerification(report),
+            icon: const Icon(Icons.visibility_outlined, size: 16),
+            label: Text(
+              _filter == _VerifyQueueFilter.verified
+                  ? 'Lihat Hasil Verifikasi'
+                  : 'Lihat Detail Penugasan',
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
@@ -1382,101 +1763,135 @@ class _OperatorVerificationQueueTabState
           _VerifyQueueFilter.verified => verified,
         };
 
-        return Column(
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: c.surface,
-                border: Border(bottom: BorderSide(color: c.border)),
-              ),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  ChoiceChip(
-                    key: const ValueKey('verify-tab-awaiting'),
-                    label: Text('Siap Verifikasi (${awaiting.length})'),
-                    selected: _filter == _VerifyQueueFilter.awaiting,
-                    onSelected: (_) =>
-                        setState(() => _filter = _VerifyQueueFilter.awaiting),
-                    showCheckmark: false,
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 840;
+            final isTwoColumn = constraints.maxWidth >= 960;
+            final horizontalPad = isWide ? 24.0 : 16.0;
+            final rowCount = isTwoColumn
+                ? (items.length + 1) ~/ 2
+                : items.length;
+
+            return Column(
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: horizontalPad,
+                    vertical: 8,
                   ),
-                  ChoiceChip(
-                    key: const ValueKey('verify-tab-revision'),
-                    label: Text('Revisi (${revisions.length})'),
-                    selected: _filter == _VerifyQueueFilter.revision,
-                    onSelected: (_) =>
-                        setState(() => _filter = _VerifyQueueFilter.revision),
-                    showCheckmark: false,
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    border: Border(bottom: BorderSide(color: c.border)),
                   ),
-                  ChoiceChip(
-                    key: const ValueKey('verify-tab-verified'),
-                    label: Text('Riwayat (${verified.length})'),
-                    selected: _filter == _VerifyQueueFilter.verified,
-                    onSelected: (_) =>
-                        setState(() => _filter = _VerifyQueueFilter.verified),
-                    showCheckmark: false,
+                  child: Center(
+                    heightFactor: 1.0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1120),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            ChoiceChip(
+                              key: const ValueKey('verify-tab-awaiting'),
+                              label: Text(
+                                'Siap Verifikasi (${awaiting.length})',
+                              ),
+                              selected: _filter == _VerifyQueueFilter.awaiting,
+                              onSelected: (_) => setState(
+                                () => _filter = _VerifyQueueFilter.awaiting,
+                              ),
+                              showCheckmark: false,
+                            ),
+                            ChoiceChip(
+                              key: const ValueKey('verify-tab-revision'),
+                              label: Text('Revisi (${revisions.length})'),
+                              selected: _filter == _VerifyQueueFilter.revision,
+                              onSelected: (_) => setState(
+                                () => _filter = _VerifyQueueFilter.revision,
+                              ),
+                              showCheckmark: false,
+                            ),
+                            ChoiceChip(
+                              key: const ValueKey('verify-tab-verified'),
+                              label: Text('Riwayat (${verified.length})'),
+                              selected: _filter == _VerifyQueueFilter.verified,
+                              onSelected: (_) => setState(
+                                () => _filter = _VerifyQueueFilter.verified,
+                              ),
+                              showCheckmark: false,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: items.isEmpty
-                  ? EmptyStateView(
-                      icon: Icons.fact_check_outlined,
-                      title: _filter == _VerifyQueueFilter.awaiting
-                          ? 'Belum ada bukti menunggu verifikasi'
-                          : (_filter == _VerifyQueueFilter.revision
-                                ? 'Tidak ada penugasan dalam revisi'
-                                : 'Belum ada riwayat terverifikasi'),
-                      message:
-                          'Laporan dengan bukti Petugas siap periksa akan '
-                          'muncul otomatis di sini.',
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                      itemCount: items.length,
-                      itemBuilder: (context, index) {
-                        final report = items[index];
-                        final isAwaiting =
-                            report.assignment?.status ==
-                            AssignmentStatus.awaitingVerification;
-                        return OperationalReportCard(
-                          report: report,
-                          onTap: () => _openDetail(report),
-                          footerActions: [
-                            if (!widget.operatorUser.isSuspended && isAwaiting)
-                              FilledButton.icon(
-                                key: ValueKey('queue-verify-${report.id}'),
-                                onPressed: () => _openVerification(report),
-                                icon: const Icon(
-                                  Icons.fact_check_outlined,
-                                  size: 16,
+                ),
+                Expanded(
+                  child: items.isEmpty
+                      ? Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1120),
+                            child: EmptyStateView(
+                              icon: Icons.fact_check_outlined,
+                              title: _filter == _VerifyQueueFilter.awaiting
+                                  ? 'Belum ada bukti menunggu verifikasi'
+                                  : (_filter == _VerifyQueueFilter.revision
+                                        ? 'Tidak ada penugasan dalam revisi'
+                                        : 'Belum ada riwayat terverifikasi'),
+                              message:
+                                  'Laporan dengan bukti Petugas siap periksa akan '
+                                  'muncul otomatis di sini.',
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPad,
+                            12,
+                            horizontalPad,
+                            28,
+                          ),
+                          itemCount: rowCount,
+                          itemBuilder: (context, index) {
+                            if (!isTwoColumn) {
+                              return Center(
+                                heightFactor: 1.0,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 1120,
+                                  ),
+                                  child: _buildVerifyCard(items[index]),
                                 ),
-                                label: const Text('Verifikasi & Ubah Status'),
-                              )
-                            else
-                              OutlinedButton.icon(
-                                key: ValueKey('queue-verify-${report.id}'),
-                                onPressed: () => _openVerification(report),
-                                icon: const Icon(
-                                  Icons.visibility_outlined,
-                                  size: 16,
+                              );
+                            }
+                            final leftIndex = index * 2;
+                            final left = items[leftIndex];
+                            final right = leftIndex + 1 < items.length
+                                ? items[leftIndex + 1]
+                                : null;
+                            return Center(
+                              heightFactor: 1.0,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 1120,
                                 ),
-                                label: Text(
-                                  _filter == _VerifyQueueFilter.verified
-                                      ? 'Lihat Hasil Verifikasi'
-                                      : 'Lihat Detail Penugasan',
+                                child: _PairedRow(
+                                  left: _buildVerifyCard(left),
+                                  right: right != null
+                                      ? _buildVerifyCard(right)
+                                      : null,
                                 ),
                               ),
-                          ],
-                        );
-                      },
-                    ),
-            ),
-          ],
+                            );
+                          },
+                        ),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -1500,10 +1915,43 @@ class _AdminStatsTab extends StatelessWidget {
   final VoidCallback onOpenModeration;
   final VoidCallback onOpenAccounts;
 
+  Widget _buildStatGrid(List<Widget> tiles, {required bool isFourColumn}) {
+    if (isFourColumn) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < tiles.length; i++) ...[
+            if (i > 0) const SizedBox(width: 10),
+            Expanded(child: tiles[i]),
+          ],
+        ],
+      );
+    }
+    return Column(
+      children: [
+        for (var i = 0; i < tiles.length; i += 2) ...[
+          if (i > 0) const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: tiles[i]),
+              const SizedBox(width: 10),
+              Expanded(
+                child: i + 1 < tiles.length
+                    ? tiles[i + 1]
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final brightness = Theme.of(context).brightness;
+    final isDark = brightness == Brightness.dark;
     return ListenableBuilder(
       listenable: Listenable.merge([store, authStore]),
       builder: (context, _) {
@@ -1533,323 +1981,427 @@ class _AdminStatsTab extends StatelessWidget {
         final sortedCategories = categoryCounts.entries.toList()
           ..sort((a, b) => b.value.compareTo(a.value));
 
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          children: [
-            _RoleHeaderCard(
-              title: 'Ringkasan Operasional Kota',
-              subtitle:
-                  'Ketuk kartu metrik di bawah untuk meninjau daftar laporan, '
-                  'moderasi, atau akun terkait.',
-              accentColor: isDark ? c.primary : UserRole.admin.color,
-            ),
-            const SizedBox(height: 12),
-            Row(
+        final statusEntries = <(ReportStatus, int)>[
+          (ReportStatus.reported, reported),
+          (ReportStatus.inProgress, inProgress),
+          (ReportStatus.done, done),
+          (ReportStatus.cannotResolve, cannotResolve),
+        ];
+
+        final summaryTiles = <Widget>[
+          _StatTile(
+            key: const ValueKey('admin-stat-all'),
+            label: 'Total Laporan',
+            value: '$total',
+            color: c.textPrimary,
+            onTap: () => onOpenReportsWithStatus(null),
+          ),
+          _StatTile(
+            key: const ValueKey('admin-stat-inProgress'),
+            label: 'Sedang Diproses',
+            value: '$inProgress',
+            color: isDark
+                ? const Color(0xFFFCD34D)
+                : const Color(0xFF92400E),
+            onTap: () => onOpenReportsWithStatus(ReportStatus.inProgress),
+          ),
+          _StatTile(
+            key: const ValueKey('admin-stat-done'),
+            label: 'Selesai',
+            value: '$done',
+            color: isDark
+                ? const Color(0xFF86EFAC)
+                : const Color(0xFF166534),
+            onTap: () => onOpenReportsWithStatus(ReportStatus.done),
+          ),
+          _StatTile(
+            label: 'Rasio Selesai',
+            value: '$completionRate%',
+            color: c.primary,
+            onTap: () => onOpenReportsWithStatus(ReportStatus.done),
+          ),
+        ];
+
+        final secondaryTiles = <Widget>[
+          _StatTile(
+            key: const ValueKey('admin-stat-reported'),
+            label: 'Dilaporkan',
+            value: '$reported',
+            color: isDark
+                ? const Color(0xFF7DD3FC)
+                : const Color(0xFF075985),
+            onTap: () => onOpenReportsWithStatus(ReportStatus.reported),
+          ),
+          _StatTile(
+            key: const ValueKey('admin-stat-cannotResolve'),
+            label: 'Tidak Selesai',
+            value: '$cannotResolve',
+            color: c.textSecondary,
+            onTap: () => onOpenReportsWithStatus(ReportStatus.cannotResolve),
+          ),
+          _StatTile(
+            key: const ValueKey('admin-stat-moderation'),
+            label: 'Eskalasi Moderasi',
+            value: '${store.escalatedFlagsCount}',
+            color: store.escalatedFlagsCount > 0 ? c.danger : c.textSecondary,
+            onTap: onOpenModeration,
+          ),
+          _StatTile(
+            key: const ValueKey('admin-stat-accounts'),
+            label: 'Total Akun (4 Peran)',
+            value: '${authStore.allUsers.length}',
+            color: isDark ? c.primary : UserRole.admin.color,
+            onTap: onOpenAccounts,
+          ),
+        ];
+
+        final categoryCard = Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: _StatTile(
-                    key: const ValueKey('admin-stat-all'),
-                    label: 'Total Laporan',
-                    value: '$total',
+                Text(
+                  'Distribusi Kategori Laporan',
+                  style: TextStyle(
                     color: c.textPrimary,
-                    onTap: () => onOpenReportsWithStatus(null),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _StatTile(
-                    key: const ValueKey('admin-stat-inProgress'),
-                    label: 'Sedang Diproses',
-                    value: '$inProgress',
-                    color: isDark
-                        ? const Color(0xFFFCD34D)
-                        : const Color(0xFF92400E),
-                    onTap: () =>
-                        onOpenReportsWithStatus(ReportStatus.inProgress),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: _StatTile(
-                    key: const ValueKey('admin-stat-done'),
-                    label: 'Selesai',
-                    value: '$done',
-                    color: isDark
-                        ? const Color(0xFF86EFAC)
-                        : const Color(0xFF166534),
-                    onTap: () => onOpenReportsWithStatus(ReportStatus.done),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _StatTile(
-                    label: 'Rasio Selesai',
-                    value: '$completionRate%',
-                    color: c.primary,
-                    onTap: () => onOpenReportsWithStatus(ReportStatus.done),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: _StatTile(
-                    key: const ValueKey('admin-stat-reported'),
-                    label: 'Dilaporkan',
-                    value: '$reported',
-                    color: isDark
-                        ? const Color(0xFF7DD3FC)
-                        : const Color(0xFF075985),
-                    onTap: () => onOpenReportsWithStatus(ReportStatus.reported),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _StatTile(
-                    key: const ValueKey('admin-stat-cannotResolve'),
-                    label: 'Tidak Selesai',
-                    value: '$cannotResolve',
-                    color: c.textSecondary,
-                    onTap: () =>
-                        onOpenReportsWithStatus(ReportStatus.cannotResolve),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: _StatTile(
-                    key: const ValueKey('admin-stat-moderation'),
-                    label: 'Eskalasi Moderasi',
-                    value: '${store.escalatedFlagsCount}',
-                    color: store.escalatedFlagsCount > 0
-                        ? c.danger
-                        : c.textSecondary,
-                    onTap: onOpenModeration,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _StatTile(
-                    key: const ValueKey('admin-stat-accounts'),
-                    label: 'Total Akun (4 Peran)',
-                    value: '${authStore.allUsers.length}',
-                    color: isDark ? c.primary : UserRole.admin.color,
-                    onTap: onOpenAccounts,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Distribusi Kategori Laporan',
-                      style: TextStyle(
-                        color: c.textPrimary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    if (sortedCategories.isEmpty)
-                      Text(
-                        'Belum ada laporan masuk.',
-                        style: TextStyle(color: c.textMuted, fontSize: 13),
-                      )
-                    else
-                      ...sortedCategories.map((entry) {
-                        final ratio = total == 0 ? 0.0 : entry.value / total;
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(height: 10),
+                if (sortedCategories.isEmpty)
+                  Text(
+                    'Belum ada laporan masuk.',
+                    style: TextStyle(color: c.textMuted, fontSize: 13),
+                  )
+                else
+                  ...sortedCategories.map((entry) {
+                    final ratio = total == 0 ? 0.0 : entry.value / total;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    reportCategoryIcon(entry.key),
-                                    size: 15,
-                                    color: c.textSecondary,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      entry.key,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: c.textPrimary,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(
-                                    '${entry.value}',
-                                    style: TextStyle(
-                                      color: c.textSecondary,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ],
+                              Icon(
+                                reportCategoryIcon(entry.key),
+                                size: 15,
+                                color: c.textSecondary,
                               ),
-                              const SizedBox(height: 4),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(
-                                  value: ratio,
-                                  minHeight: 6,
-                                  backgroundColor: c.surfaceSubtle,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    c.primary,
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  entry.key,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: c.textPrimary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
                                   ),
+                                ),
+                              ),
+                              Text(
+                                '${entry.value}',
+                                style: TextStyle(
+                                  color: c.textSecondary,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
-                        );
-                      }),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              key: const ValueKey('admin-oversight-logs-card'),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.verified_user_outlined,
-                          size: 18,
-                          color: c.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Pengawasan Hasil Verifikasi (${verifiedLogs.length})',
-                            style: TextStyle(
-                              color: c.textPrimary,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
+                          const SizedBox(height: 4),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: ratio,
+                              minHeight: 6,
+                              backgroundColor: c.surfaceSubtle,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                c.primary,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    if (verifiedLogs.isEmpty)
-                      Text(
-                        'Belum ada hasil penanganan yang terverifikasi Operator.',
-                        style: TextStyle(color: c.textMuted, fontSize: 13),
-                      )
-                    else
-                      ...verifiedLogs.take(5).map((log) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(
-                              KotaKuLayout.radiusChip,
-                            ),
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => ReportDetailPage(
-                                  store: store,
-                                  reportId: log.reportId,
-                                  currentUser: adminUser,
-                                  availableOfficers: authStore.activeOfficers,
-                                ),
-                              ),
-                            ),
-                            child: Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: c.surfaceSubtle,
-                                borderRadius: BorderRadius.circular(
-                                  KotaKuLayout.radiusChip,
-                                ),
-                                border: Border.all(color: c.border),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    log.reportTitle,
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        );
+
+        final publicStatusCard = Card(
+          key: const ValueKey('admin-public-status-card'),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Proporsi Status Publik',
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (total == 0)
+                  Text(
+                    'Belum ada laporan masuk.',
+                    style: TextStyle(color: c.textMuted, fontSize: 13),
+                  )
+                else
+                  ...statusEntries.map((entry) {
+                    final (status, count) = entry;
+                    final ratio = count / total;
+                    final pct = (ratio * 100).round();
+                    final statusFg = status.foregroundColor(brightness);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => onOpenReportsWithStatus(status),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(status.icon, size: 15, color: statusFg),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    status.label,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       color: c.textPrimary,
                                       fontSize: 13,
-                                      fontWeight: FontWeight.w600,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
-                                  const SizedBox(height: 4),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 4,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      Text(
-                                        'Petugas: ${log.officerName}',
-                                        style: TextStyle(
-                                          color: c.textSecondary,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: c.primarySoft,
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          log.outcome.label,
-                                          style: TextStyle(
-                                            color: c.primary,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
+                                ),
+                                Text(
+                                  '$count ($pct%)',
+                                  style: TextStyle(
+                                    color: c.textSecondary,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
                                     ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: ratio,
+                                minHeight: 6,
+                                backgroundColor: c.surfaceSubtle,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  statusFg,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        );
+
+        final oversightCard = Card(
+          key: const ValueKey('admin-oversight-logs-card'),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.verified_user_outlined,
+                      size: 18,
+                      color: c.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Pengawasan Hasil Verifikasi (${verifiedLogs.length})',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (verifiedLogs.isEmpty)
+                  Text(
+                    'Belum ada hasil penanganan yang terverifikasi Operator.',
+                    style: TextStyle(color: c.textMuted, fontSize: 13),
+                  )
+                else
+                  ...verifiedLogs.take(5).map((log) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(
+                          KotaKuLayout.radiusChip,
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ReportDetailPage(
+                              store: store,
+                              reportId: log.reportId,
+                              currentUser: adminUser,
+                              availableOfficers: authStore.activeOfficers,
+                            ),
+                          ),
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: c.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(
+                              KotaKuLayout.radiusChip,
+                            ),
+                            border: Border.all(color: c.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                log.reportTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: c.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    'Petugas: ${log.officerName}',
+                                    style: TextStyle(
+                                      color: c.textSecondary,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: c.primarySoft,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      log.outcome.label,
+                                      style: TextStyle(
+                                        color: c.primary,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ),
-                            ),
+                            ],
                           ),
-                        );
-                      }),
-                  ],
-                ),
-              ),
+                        ),
+                      ),
+                    );
+                  }),
+              ],
             ),
-          ],
+          ),
+        );
+
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isExecutiveWide = constraints.maxWidth >= 900;
+            final horizontalPad = constraints.maxWidth >= 840 ? 24.0 : 16.0;
+
+            return ListView(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPad,
+                12,
+                horizontalPad,
+                28,
+              ),
+              children: [
+                Center(
+                  heightFactor: 1.0,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1120),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _RoleHeaderCard(
+                          title: 'Ringkasan Operasional Kota',
+                          subtitle:
+                              'Ketuk kartu metrik di bawah untuk meninjau daftar laporan, '
+                              'moderasi, atau akun terkait.',
+                          accentColor:
+                              isDark ? c.primary : UserRole.admin.color,
+                        ),
+                        const SizedBox(height: 12),
+                        _buildStatGrid(
+                          summaryTiles,
+                          isFourColumn: isExecutiveWide,
+                        ),
+                        const SizedBox(height: 10),
+                        _buildStatGrid(
+                          secondaryTiles,
+                          isFourColumn: isExecutiveWide,
+                        ),
+                        const SizedBox(height: 14),
+                        if (isExecutiveWide)
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: categoryCard),
+                              const SizedBox(width: 12),
+                              Expanded(child: publicStatusCard),
+                            ],
+                          )
+                        else ...[
+                          categoryCard,
+                          const SizedBox(height: 12),
+                          publicStatusCard,
+                        ],
+                        const SizedBox(height: 12),
+                        oversightCard,
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -1942,10 +2494,155 @@ class _AdminAccountsTabState extends State<_AdminAccountsTab> {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (_) => _AdminEditAccountSheet(
         authStore: widget.authStore,
         currentUser: widget.currentUser,
         targetUser: target,
+      ),
+    );
+  }
+
+  Widget _buildAccountCard(
+    BuildContext context,
+    AppUser user, {
+    required KotaKuColors c,
+    required bool isDark,
+    double bottomPadding = KotaKuLayout.cardGap,
+  }) {
+    final roleColor = isDark ? c.primary : user.role.color;
+    final roleBg = isDark
+        ? c.primarySoft
+        : user.role.color.withValues(alpha: 0.12);
+    final isSelf = user.id == widget.currentUser.id;
+    final reason = user.suspendedReason?.trim() ?? '';
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomPadding),
+      child: Card(
+        key: ValueKey('admin-account-card-${user.id}'),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _openEditSheet(user),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  backgroundColor: roleBg,
+                  child: Icon(user.role.icon, color: roleColor, size: 20),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            user.name,
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (isSelf)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: c.primarySoft,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'Anda',
+                                style: TextStyle(
+                                  color: c.primary,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        user.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: c.textMuted, fontSize: 12),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: roleBg,
+                              borderRadius: BorderRadius.circular(
+                                KotaKuLayout.radiusChip,
+                              ),
+                            ),
+                            child: Text(
+                              user.role.label,
+                              style: TextStyle(
+                                color: roleColor,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: user.isSuspended
+                                  ? c.dangerSoft
+                                  : c.primarySoft,
+                              borderRadius: BorderRadius.circular(
+                                KotaKuLayout.radiusChip,
+                              ),
+                            ),
+                            child: Text(
+                              user.isSuspended ? 'Dinonaktifkan' : 'Aktif',
+                              style: TextStyle(
+                                color: user.isSuspended ? c.danger : c.primary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (user.isSuspended && reason.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Alasan: $reason',
+                          style: TextStyle(color: c.danger, fontSize: 12),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                Icon(Icons.tune_rounded, size: 20, color: c.textMuted),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1974,266 +2671,212 @@ class _AdminAccountsTabState extends State<_AdminAccountsTab> {
           };
         }).toList();
 
-        return Column(
-          children: [
-            Container(
-              color: c.surface,
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-              child: TextField(
-                key: const ValueKey('admin-account-search'),
-                controller: _searchController,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  hintText: 'Cari nama atau email pengguna...',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  suffixIcon: _searchController.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Hapus pencarian',
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() {});
-                          },
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                ),
-              ),
-            ),
-            Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: c.surface,
-                border: Border(bottom: BorderSide(color: c.border)),
-              ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final entry in const <(_AccountFilter, String)>[
-                      (_AccountFilter.all, 'Semua'),
-                      (_AccountFilter.warga, 'Warga'),
-                      (_AccountFilter.operator, 'Operator'),
-                      (_AccountFilter.petugas, 'Petugas'),
-                      (_AccountFilter.admin, 'Admin'),
-                      (_AccountFilter.suspended, 'Dinonaktifkan'),
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          key: ValueKey('admin-filter-${entry.$1.name}'),
-                          label: Text(entry.$2),
-                          selected: _filter == entry.$1,
-                          onSelected: (_) =>
-                              setState(() => _filter = entry.$1),
-                          showCheckmark: false,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                itemCount: filtered.isEmpty ? 2 : filtered.length + 1,
-                itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _RoleHeaderCard(
-                        title:
-                            'Manajemen Akun (${filtered.length} dari '
-                            '${allUsers.length})',
-                        subtitle:
-                            'Ketuk pengguna untuk mengubah peran atau '
-                            'mengaktifkan / menonaktifkan akun.',
-                        accentColor: isDark ? c.primary : UserRole.admin.color,
-                      ),
-                    );
-                  }
-                  if (filtered.isEmpty) {
-                    return EmptyStateView(
-                      icon: Icons.manage_accounts_outlined,
-                      title: 'Akun tidak ditemukan',
-                      message:
-                          'Tidak ada akun yang cocok dengan filter saat ini.',
-                      actionLabel:
-                          _filter != _AccountFilter.all || query.isNotEmpty
-                          ? 'Reset Filter'
-                          : null,
-                      onAction: () {
-                        _searchController.clear();
-                        setState(() => _filter = _AccountFilter.all);
-                      },
-                    );
-                  }
-                  final user = filtered[index - 1];
-                  final roleColor = isDark ? c.primary : user.role.color;
-                  final roleBg = isDark
-                      ? c.primarySoft
-                      : user.role.color.withValues(alpha: 0.12);
-                  final isSelf = user.id == widget.currentUser.id;
-                  final reason = user.suspendedReason?.trim() ?? '';
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 840;
+            final isTwoColumn = constraints.maxWidth >= 960;
+            final horizontalPad = isWide ? 24.0 : 16.0;
+            final rowCount = isTwoColumn
+                ? (filtered.length + 1) ~/ 2
+                : filtered.length;
 
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: KotaKuLayout.cardGap),
-                    child: Card(
-                      key: ValueKey('admin-account-card-${user.id}'),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => _openEditSheet(user),
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
+            return Column(
+              children: [
+                Container(
+                  color: c.surface,
+                  width: double.infinity,
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPad,
+                    10,
+                    horizontalPad,
+                    8,
+                  ),
+                  child: Center(
+                    heightFactor: 1.0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1120),
+                      child: TextField(
+                        key: const ValueKey('admin-account-search'),
+                        controller: _searchController,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          hintText: 'Cari nama atau email pengguna...',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          suffixIcon: _searchController.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Hapus pencarian',
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() {});
+                                  },
+                                  icon: const Icon(Icons.close_rounded),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    border: Border(bottom: BorderSide(color: c.border)),
+                  ),
+                  child: Center(
+                    heightFactor: 1.0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1120),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: SingleChildScrollView(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPad,
+                            0,
+                            horizontalPad,
+                            8,
+                          ),
+                          scrollDirection: Axis.horizontal,
                           child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              CircleAvatar(
-                                backgroundColor: roleBg,
-                                child: Icon(
-                                  user.role.icon,
-                                  color: roleColor,
-                                  size: 20,
+                              for (final entry in const <(_AccountFilter, String)>[
+                                (_AccountFilter.all, 'Semua'),
+                                (_AccountFilter.warga, 'Warga'),
+                                (_AccountFilter.operator, 'Operator'),
+                                (_AccountFilter.petugas, 'Petugas'),
+                                (_AccountFilter.admin, 'Admin'),
+                                (_AccountFilter.suspended, 'Dinonaktifkan'),
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                    key: ValueKey(
+                                      'admin-filter-${entry.$1.name}',
+                                    ),
+                                    label: Text(entry.$2),
+                                    selected: _filter == entry.$1,
+                                    onSelected: (_) =>
+                                        setState(() => _filter = entry.$1),
+                                    showCheckmark: false,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 4,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        Text(
-                                          user.name,
-                                          style: TextStyle(
-                                            color: c.textPrimary,
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        if (isSelf)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: c.primarySoft,
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              'Anda',
-                                              style: TextStyle(
-                                                color: c.primary,
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      user.email,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: c.textMuted,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 6,
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: roleBg,
-                                            borderRadius: BorderRadius.circular(
-                                              KotaKuLayout.radiusChip,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            user.role.label,
-                                            style: TextStyle(
-                                              color: roleColor,
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: user.isSuspended
-                                                ? c.dangerSoft
-                                                : c.primarySoft,
-                                            borderRadius: BorderRadius.circular(
-                                              KotaKuLayout.radiusChip,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            user.isSuspended
-                                                ? 'Dinonaktifkan'
-                                                : 'Aktif',
-                                            style: TextStyle(
-                                              color: user.isSuspended
-                                                  ? c.danger
-                                                  : c.primary,
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    if (user.isSuspended &&
-                                        reason.isNotEmpty) ...[
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        'Alasan: $reason',
-                                        style: TextStyle(
-                                          color: c.danger,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              Icon(
-                                Icons.tune_rounded,
-                                size: 20,
-                                color: c.textMuted,
-                              ),
                             ],
                           ),
                         ),
                       ),
                     ),
-                  );
-                },
-              ),
-            ),
-          ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad,
+                      12,
+                      horizontalPad,
+                      28,
+                    ),
+                    itemCount: filtered.isEmpty ? 2 : rowCount + 1,
+                    itemBuilder: (context, index) {
+                      if (index == 0) {
+                        return Center(
+                          heightFactor: 1.0,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1120),
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: _RoleHeaderCard(
+                                title:
+                                    'Manajemen Akun (${filtered.length} dari '
+                                    '${allUsers.length})',
+                                subtitle:
+                                    'Ketuk pengguna untuk mengubah peran atau '
+                                    'mengaktifkan / menonaktifkan akun.',
+                                accentColor:
+                                    isDark ? c.primary : UserRole.admin.color,
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+                      if (filtered.isEmpty) {
+                        return Center(
+                          heightFactor: 1.0,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1120),
+                            child: EmptyStateView(
+                              icon: Icons.manage_accounts_outlined,
+                              title: 'Akun tidak ditemukan',
+                              message:
+                                  'Tidak ada akun yang cocok dengan filter saat ini.',
+                              actionLabel:
+                                  _filter != _AccountFilter.all ||
+                                      query.isNotEmpty
+                                  ? 'Reset Filter'
+                                  : null,
+                              onAction: () {
+                                _searchController.clear();
+                                setState(() => _filter = _AccountFilter.all);
+                              },
+                            ),
+                          ),
+                        );
+                      }
+                      if (!isTwoColumn) {
+                        final user = filtered[index - 1];
+                        return Center(
+                          heightFactor: 1.0,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1120),
+                            child: _buildAccountCard(
+                              context,
+                              user,
+                              c: c,
+                              isDark: isDark,
+                            ),
+                          ),
+                        );
+                      }
+                      final leftIndex = (index - 1) * 2;
+                      final leftUser = filtered[leftIndex];
+                      final rightUser = leftIndex + 1 < filtered.length
+                          ? filtered[leftIndex + 1]
+                          : null;
+                      return Center(
+                        heightFactor: 1.0,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1120),
+                          child: _PairedRow(
+                            bottomSpacing: KotaKuLayout.cardGap,
+                            left: _buildAccountCard(
+                              context,
+                              leftUser,
+                              c: c,
+                              isDark: isDark,
+                              bottomPadding: 0,
+                            ),
+                            right: rightUser != null
+                                ? _buildAccountCard(
+                                    context,
+                                    rightUser,
+                                    c: c,
+                                    isDark: isDark,
+                                    bottomPadding: 0,
+                                  )
+                                : null,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -2311,14 +2954,18 @@ class _AdminEditAccountSheetState extends State<_AdminEditAccountSheet> {
   @override
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        4,
-        16,
-        24 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
+    return Center(
+      heightFactor: 1.0,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            4,
+            16,
+            24 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2428,6 +3075,8 @@ class _AdminEditAccountSheetState extends State<_AdminEditAccountSheet> {
           ),
         ],
       ),
+        ),
+      ),
     );
   }
 }
@@ -2470,224 +3119,250 @@ class _RoleProfileTab extends StatelessWidget {
         ? c.primarySoft
         : activeUser.role.color.withValues(alpha: 0.12);
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              children: [
-                AuthorAvatar(
-                  name: activeUser.name,
-                  initials: activeUser.initials,
-                  photoUrl: activeUser.photoUrl,
-                  size: 56,
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        activeUser.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 840;
+        final horizontalPad = isWide ? 24.0 : 16.0;
+        return ListView(
+          padding: EdgeInsets.fromLTRB(horizontalPad, 14, horizontalPad, 30),
+          children: [
+            Center(
+              heightFactor: 1.0,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 800),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            AuthorAvatar(
+                              name: activeUser.name,
+                              initials: activeUser.initials,
+                              photoUrl: activeUser.photoUrl,
+                              size: 56,
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    activeUser.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: c.textPrimary,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    activeUser.email,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: c.textSecondary,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: accentBg,
+                                      borderRadius: BorderRadius.circular(
+                                        KotaKuLayout.radiusChip,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '${activeUser.role.label} · ${activeUser.role.subtitle}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: accent,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Edit profil',
+                              onPressed: () {
+                                if (authStore != null) {
+                                  EditProfileDialog.show(
+                                    context,
+                                    user: activeUser,
+                                    authStore: authStore!,
+                                  );
+                                }
+                              },
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        activeUser.email,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: c.textSecondary,
-                          fontSize: 13,
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Hak Akses & Tugas Utama',
+                              style: TextStyle(
+                                color: c.textPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            ...scopeItems.map(
+                              (item) => Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      Icons.check_circle_outline_rounded,
+                                      size: 18,
+                                      color: accent,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        item,
+                                        style: TextStyle(
+                                          color: c.textPrimary,
+                                          fontSize: 13,
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: accentBg,
-                          borderRadius: BorderRadius.circular(
-                            KotaKuLayout.radiusChip,
-                          ),
-                        ),
-                        child: Text(
-                          '${activeUser.role.label} · ${activeUser.role.subtitle}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: accent,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                    ),
+                    if (onThemeModeChanged != null) ...[
+                      const SizedBox(height: 12),
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Tema Aplikasi',
+                                style: TextStyle(
+                                  color: c.textPrimary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: SegmentedButton<ThemeMode>(
+                                  segments: const [
+                                    ButtonSegment(
+                                      value: ThemeMode.system,
+                                      label: Text('Sistem'),
+                                    ),
+                                    ButtonSegment(
+                                      value: ThemeMode.light,
+                                      label: Text('Terang'),
+                                    ),
+                                    ButtonSegment(
+                                      value: ThemeMode.dark,
+                                      label: Text('Gelap'),
+                                    ),
+                                  ],
+                                  selected: {themeMode},
+                                  showSelectedIcon: false,
+                                  onSelectionChanged: (selection) =>
+                                      onThemeModeChanged!(selection.first),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Edit profil',
-                  onPressed: () {
-                    if (authStore != null) {
-                      EditProfileDialog.show(
-                        context,
-                        user: activeUser,
-                        authStore: authStore!,
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.edit_outlined),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Hak Akses & Tugas Utama',
-                  style: TextStyle(
-                    color: c.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                ...scopeItems.map(
-                  (item) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.check_circle_outline_rounded,
-                          size: 18,
-                          color: accent,
+                    const SizedBox(height: 12),
+                    Card(
+                      child: ListTile(
+                        key: const ValueKey('role-settings-button'),
+                        leading: Icon(
+                          Icons.settings_outlined,
+                          color: c.textPrimary,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            item,
-                            style: TextStyle(
-                              color: c.textPrimary,
-                              fontSize: 13,
-                              height: 1.4,
+                        title: Text(
+                          'Pengaturan',
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Tema, data lokal & info aplikasi',
+                          style: TextStyle(color: c.textMuted, fontSize: 12),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: c.textMuted,
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => SettingsPage(
+                              store: reportStore,
+                              themeMode: themeMode,
+                              onThemeModeChanged: onThemeModeChanged,
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (onThemeModeChanged != null) ...[
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Tema Aplikasi',
-                    style: TextStyle(
-                      color: c.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                    const SizedBox(height: 12),
+                    Card(
+                      child: ListTile(
+                        key: const ValueKey('role-logout-button'),
+                        leading: Icon(Icons.logout_rounded, color: c.danger),
+                        title: Text(
+                          'Keluar dari Akun',
+                          style: TextStyle(
+                            color: c.danger,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: c.danger,
+                        ),
+                        onTap: () => _confirmLogout(context, onLogout),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<ThemeMode>(
-                      segments: const [
-                        ButtonSegment(
-                          value: ThemeMode.system,
-                          label: Text('Sistem'),
-                        ),
-                        ButtonSegment(
-                          value: ThemeMode.light,
-                          label: Text('Terang'),
-                        ),
-                        ButtonSegment(
-                          value: ThemeMode.dark,
-                          label: Text('Gelap'),
-                        ),
-                      ],
-                      selected: {themeMode},
-                      showSelectedIcon: false,
-                      onSelectionChanged: (selection) =>
-                          onThemeModeChanged!(selection.first),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-        const SizedBox(height: 12),
-        Card(
-          child: ListTile(
-            key: const ValueKey('role-settings-button'),
-            leading: Icon(Icons.settings_outlined, color: c.textPrimary),
-            title: Text(
-              'Pengaturan',
-              style: TextStyle(
-                color: c.textPrimary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            subtitle: Text(
-              'Tema, data lokal & info aplikasi',
-              style: TextStyle(color: c.textMuted, fontSize: 12),
-            ),
-            trailing: Icon(Icons.chevron_right_rounded, color: c.textMuted),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => SettingsPage(
-                  store: reportStore,
-                  themeMode: themeMode,
-                  onThemeModeChanged: onThemeModeChanged,
+                  ],
                 ),
               ),
             ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: ListTile(
-            key: const ValueKey('role-logout-button'),
-            leading: Icon(Icons.logout_rounded, color: c.danger),
-            title: Text(
-              'Keluar dari Akun',
-              style: TextStyle(
-                color: c.danger,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            trailing: Icon(Icons.chevron_right_rounded, color: c.danger),
-            onTap: () => _confirmLogout(context, onLogout),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

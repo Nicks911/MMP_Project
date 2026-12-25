@@ -362,6 +362,7 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (sheetContext) => _ReportSummarySheet(
         report: report,
         onOpenDetail: () {
@@ -394,6 +395,7 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (sheetContext) => SafeArea(
         child: ListView.separated(
           shrinkWrap: true,
@@ -555,10 +557,14 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
               top: 10,
               left: 12,
               right: 12,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                   Row(
                     children: [
                       Expanded(
@@ -803,6 +809,8 @@ class _OperatorMapTabState extends State<OperatorMapTab> {
                     ),
                   ],
                 ],
+              ),
+                ),
               ),
             ),
             Positioned(
@@ -1179,9 +1187,13 @@ class _ReportSummarySheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = KotaKuColors.of(context);
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-        child: Column(
+      child: Center(
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1259,6 +1271,8 @@ class _ReportSummarySheet extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
         ),
       ),
     );

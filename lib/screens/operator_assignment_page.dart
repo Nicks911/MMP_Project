@@ -174,337 +174,414 @@ class _OperatorAssignmentPageState extends State<OperatorAssignmentPage> {
 
         final officers = _activeOfficers;
 
-        return Scaffold(
-          appBar: AppBar(title: const Text('Tugaskan ke Petugas')),
-          body: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-              children: [
-                _ReportAttachmentCard(report: report),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: c.primarySoft,
-                    borderRadius: BorderRadius.circular(
-                      KotaKuLayout.radiusCard,
-                    ),
-                    border: Border.all(
-                      color: c.primary.withValues(alpha: 0.25),
-                    ),
+        final noticeBanner = Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: c.primarySoft,
+            borderRadius: BorderRadius.circular(KotaKuLayout.radiusCard),
+            border: Border.all(color: c.primary.withValues(alpha: 0.25)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline_rounded, color: c.primary, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Menugaskan Petugas otomatis mengubah status publik '
+                  'laporan menjadi Diproses dan mengirim detail jalan, '
+                  'GPS, foto awal, serta instruksi ke Petugas.',
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 12,
+                    height: 1.4,
                   ),
-                  child: Row(
+                ),
+              ),
+            ],
+          ),
+        );
+
+        final rightPane = !canAssign
+            ? Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.info_outline_rounded, color: c.primary, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Menugaskan Petugas otomatis mengubah status publik '
-                          'laporan menjadi Diproses dan mengirim detail jalan, '
-                          'GPS, foto awal, serta instruksi ke Petugas.',
-                          style: TextStyle(
-                            color: c.textPrimary,
-                            fontSize: 12,
-                            height: 1.4,
-                          ),
+                      Text(
+                        'Laporan Tidak Dapat Ditugaskan Ulang',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Penugasan sudah berjalan (${report.assignment?.status.label ?? report.status.label}).',
+                        style: TextStyle(
+                          color: c.textSecondary,
+                          fontSize: 13,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 14),
-                if (!canAssign)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Laporan Tidak Dapat Ditugaskan Ulang',
-                            style: TextStyle(
-                              color: c.textPrimary,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                            ),
+              )
+            : Form(
+                key: _formKey,
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '1. Pilih Petugas Lapangan Aktif',
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Penugasan sudah berjalan (${report.assignment?.status.label ?? report.status.label}).',
-                            style: TextStyle(
-                              color: c.textSecondary,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                else
-                  Form(
-                    key: _formKey,
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              '1. Pilih Petugas Lapangan Aktif',
-                              style: TextStyle(
-                                color: c.textPrimary,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
+                        ),
+                        const SizedBox(height: 10),
+                        if (officers.isEmpty)
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: c.surfaceSubtle,
+                              borderRadius: BorderRadius.circular(
+                                KotaKuLayout.radiusChip,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            if (officers.isEmpty)
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: c.surfaceSubtle,
-                                  borderRadius: BorderRadius.circular(
-                                    KotaKuLayout.radiusChip,
-                                  ),
+                            child: Text(
+                              'Belum ada akun Petugas aktif tersedia.',
+                              style: TextStyle(
+                                color: c.textMuted,
+                                fontSize: 13,
+                              ),
+                            ),
+                          )
+                        else
+                          ...officers.map((officer) {
+                            final isSelected = _selectedOfficerId == officer.id;
+                            final activeTasks = widget.store
+                                .activeTaskCountForOfficer(officer.id);
+                            final revisionTasks = widget.store
+                                .needsRevisionCountForOfficer(officer.id);
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: InkWell(
+                                key: ValueKey('select-officer-${officer.id}'),
+                                onTap: () => setState(
+                                  () => _selectedOfficerId = officer.id,
                                 ),
-                                child: Text(
-                                  'Belum ada akun Petugas aktif tersedia.',
-                                  style: TextStyle(
-                                    color: c.textMuted,
-                                    fontSize: 13,
-                                  ),
+                                borderRadius: BorderRadius.circular(
+                                  KotaKuLayout.radiusButton,
                                 ),
-                              )
-                            else
-                              ...officers.map((officer) {
-                                final isSelected =
-                                    _selectedOfficerId == officer.id;
-                                final activeTasks = widget.store
-                                    .activeTaskCountForOfficer(officer.id);
-                                final revisionTasks = widget.store
-                                    .needsRevisionCountForOfficer(officer.id);
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: InkWell(
-                                    key: ValueKey('select-officer-${officer.id}'),
-                                    onTap: () => setState(
-                                      () => _selectedOfficerId = officer.id,
-                                    ),
+                                child: Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? c.primarySoft
+                                        : c.surfaceSubtle,
                                     borderRadius: BorderRadius.circular(
                                       KotaKuLayout.radiusButton,
                                     ),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: isSelected
-                                            ? c.primarySoft
-                                            : c.surfaceSubtle,
-                                        borderRadius: BorderRadius.circular(
-                                          KotaKuLayout.radiusButton,
-                                        ),
-                                        border: Border.all(
-                                          color: isSelected
-                                              ? c.primary
-                                              : c.border,
-                                          width: isSelected ? 1.5 : 1,
-                                        ),
+                                    border: Border.all(
+                                      color: isSelected ? c.primary : c.border,
+                                      width: isSelected ? 1.5 : 1,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      AuthorAvatar(
+                                        name: officer.name,
+                                        initials: officer.initials,
+                                        photoUrl: officer.photoUrl,
+                                        size: 36,
                                       ),
-                                      child: Row(
-                                        children: [
-                                          AuthorAvatar(
-                                            name: officer.name,
-                                            initials: officer.initials,
-                                            photoUrl: officer.photoUrl,
-                                            size: 36,
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: Column(
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              officer.name,
+                                              style: TextStyle(
+                                                color: c.textPrimary,
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Wrap(
+                                              spacing: 6,
+                                              runSpacing: 4,
                                               crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
+                                                  WrapCrossAlignment.center,
                                               children: [
                                                 Text(
-                                                  officer.name,
+                                                  '${officer.email} · Aktif',
                                                   style: TextStyle(
-                                                    color: c.textPrimary,
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w600,
+                                                    color: c.textMuted,
+                                                    fontSize: 12,
                                                   ),
                                                 ),
-                                                const SizedBox(height: 3),
-                                                Wrap(
-                                                  spacing: 6,
-                                                  runSpacing: 4,
-                                                  crossAxisAlignment:
-                                                      WrapCrossAlignment.center,
-                                                  children: [
-                                                    Text(
-                                                      '${officer.email} · Aktif',
-                                                      style: TextStyle(
-                                                        color: c.textMuted,
-                                                        fontSize: 12,
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2,
                                                       ),
+                                                  decoration: BoxDecoration(
+                                                    color: activeTasks == 0
+                                                        ? c.primarySoft
+                                                        : c.surface,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          6,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: activeTasks == 0
+                                                          ? c.primary.withValues(
+                                                              alpha: 0.35,
+                                                            )
+                                                          : c.border,
                                                     ),
-                                                    Container(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 6,
-                                                            vertical: 2,
-                                                          ),
-                                                      decoration: BoxDecoration(
-                                                        color: activeTasks == 0
-                                                            ? c.primarySoft
-                                                            : c.surface,
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              6,
-                                                            ),
-                                                        border: Border.all(
-                                                          color: activeTasks == 0
-                                                              ? c.primary.withValues(
-                                                                  alpha: 0.35,
-                                                                )
-                                                              : c.border,
-                                                        ),
-                                                      ),
-                                                      child: Text(
-                                                        activeTasks == 0
-                                                            ? 'Siap Tugas'
-                                                            : '$activeTasks tugas aktif',
-                                                        style: TextStyle(
-                                                          color:
-                                                              activeTasks == 0
-                                                              ? c.primary
-                                                              : c.textSecondary,
-                                                          fontSize: 11,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                        ),
-                                                      ),
+                                                  ),
+                                                  child: Text(
+                                                    activeTasks == 0
+                                                        ? 'Siap Tugas'
+                                                        : '$activeTasks tugas aktif',
+                                                    style: TextStyle(
+                                                      color: activeTasks == 0
+                                                          ? c.primary
+                                                          : c.textSecondary,
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w600,
                                                     ),
-                                                    if (revisionTasks > 0)
-                                                      Container(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 6,
-                                                              vertical: 2,
-                                                            ),
-                                                        decoration:
-                                                            BoxDecoration(
-                                                              color:
-                                                                  c.dangerSoft,
-                                                              borderRadius:
-                                                                  BorderRadius.circular(
-                                                                    6,
-                                                                  ),
-                                                            ),
-                                                        child: Text(
-                                                          '$revisionTasks revisi',
-                                                          style: TextStyle(
-                                                            color: c.danger,
-                                                            fontSize: 11,
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                  ],
+                                                  ),
                                                 ),
+                                                if (revisionTasks > 0)
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 2,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color: c.dangerSoft,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            6,
+                                                          ),
+                                                    ),
+                                                    child: Text(
+                                                      '$revisionTasks revisi',
+                                                      style: TextStyle(
+                                                        color: c.danger,
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                  ),
                                               ],
                                             ),
-                                          ),
-                                          Icon(
-                                            isSelected
-                                                ? Icons.radio_button_checked
-                                                : Icons.radio_button_unchecked,
-                                            color: isSelected
-                                                ? c.primary
-                                                : c.textMuted,
-                                          ),
-                                        ],
+                                          ],
+                                        ),
+                                      ),
+                                      Icon(
+                                        isSelected
+                                            ? Icons.radio_button_checked
+                                            : Icons.radio_button_unchecked,
+                                        color: isSelected
+                                            ? c.primary
+                                            : c.textMuted,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          }),
+                        const SizedBox(height: 14),
+                        Text(
+                          '2. Prioritas Penanganan',
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: AssignmentPriority.values.map((item) {
+                            final selected = _priority == item;
+                            return ChoiceChip(
+                              key: ValueKey('priority-${item.name}'),
+                              label: Text(item.label),
+                              selected: selected,
+                              onSelected: (_) =>
+                                  setState(() => _priority = item),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          '3. Catatan Instruksi Lapangan',
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextFormField(
+                          key: const ValueKey('operator-instruction-input'),
+                          controller: _instructionController,
+                          minLines: 3,
+                          maxLines: 5,
+                          maxLength: 500,
+                          textCapitalization: TextCapitalization.sentences,
+                          decoration: const InputDecoration(
+                            hintText:
+                                'Contoh: Periksa titik lokasi, amankan area, '
+                                'dan unggah foto bukti setelah selesai.',
+                          ),
+                          validator: (value) {
+                            final text = (value ?? '').trim();
+                            if (text.length < 5) {
+                              return 'Instruksi untuk Petugas minimal 5 karakter.';
+                            }
+                            return null;
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+
+        return Scaffold(
+          appBar: AppBar(title: const Text('Tugaskan ke Petugas')),
+          body: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isSplit = constraints.maxWidth >= 860;
+                final horizontalPad = constraints.maxWidth >= 840 ? 24.0 : 16.0;
+                return SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPad,
+                    16,
+                    horizontalPad,
+                    28,
+                  ),
+                  child: Center(
+                    heightFactor: 1.0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1000),
+                      child: isSplit
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  flex: 5,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      _ReportAttachmentCard(report: report),
+                                      const SizedBox(height: 12),
+                                      noticeBanner,
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 20),
+                                Expanded(flex: 6, child: rightPane),
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _ReportAttachmentCard(report: report),
+                                const SizedBox(height: 12),
+                                noticeBanner,
+                                const SizedBox(height: 14),
+                                rightPane,
+                              ],
+                            ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          bottomNavigationBar: !canAssign
+              ? null
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final horizontalPad = constraints.maxWidth >= 840
+                        ? 24.0
+                        : 16.0;
+                    final maxHeight = MediaQuery.sizeOf(context).height * 0.35;
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        border: Border(top: BorderSide(color: c.border)),
+                      ),
+                      child: SafeArea(
+                        top: false,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: maxHeight),
+                          child: SingleChildScrollView(
+                            child: Center(
+                              heightFactor: 1.0,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 1000,
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    horizontalPad,
+                                    10,
+                                    horizontalPad,
+                                    12,
+                                  ),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    child: FilledButton.icon(
+                                      key: const ValueKey(
+                                        'operator-assign-submit-button',
+                                      ),
+                                      onPressed: officers.isEmpty
+                                          ? null
+                                          : () => _submit(report),
+                                      icon: const Icon(
+                                        Icons.assignment_turned_in_rounded,
+                                      ),
+                                      label: Text(
+                                        report.assignment == null
+                                            ? 'Tugaskan ke Petugas'
+                                            : 'Perbarui Penugasan',
                                       ),
                                     ),
                                   ),
-                                );
-                              }),
-                            const SizedBox(height: 14),
-                            Text(
-                              '2. Prioritas Penanganan',
-                              style: TextStyle(
-                                color: c.textPrimary,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: AssignmentPriority.values.map((item) {
-                                final selected = _priority == item;
-                                return ChoiceChip(
-                                  key: ValueKey('priority-${item.name}'),
-                                  label: Text(item.label),
-                                  selected: selected,
-                                  onSelected: (_) =>
-                                      setState(() => _priority = item),
-                                );
-                              }).toList(),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              '3. Catatan Instruksi Lapangan',
-                              style: TextStyle(
-                                color: c.textPrimary,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            TextFormField(
-                              key: const ValueKey('operator-instruction-input'),
-                              controller: _instructionController,
-                              minLines: 3,
-                              maxLines: 5,
-                              maxLength: 500,
-                              textCapitalization: TextCapitalization.sentences,
-                              decoration: const InputDecoration(
-                                hintText:
-                                    'Contoh: Periksa titik lokasi, amankan area, '
-                                    'dan unggah foto bukti setelah selesai.',
-                              ),
-                              validator: (value) {
-                                final text = (value ?? '').trim();
-                                if (text.length < 5) {
-                                  return 'Instruksi untuk Petugas minimal 5 karakter.';
-                                }
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: 16),
-                            FilledButton.icon(
-                              key: const ValueKey(
-                                'operator-assign-submit-button',
-                              ),
-                              onPressed: officers.isEmpty
-                                  ? null
-                                  : () => _submit(report),
-                              icon: const Icon(Icons.assignment_turned_in_rounded),
-                              label: Text(
-                                report.assignment == null
-                                    ? 'Tugaskan ke Petugas'
-                                    : 'Perbarui Penugasan',
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+                    );
+                  },
+                ),
         );
       },
     );

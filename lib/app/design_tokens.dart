@@ -13,6 +13,13 @@ abstract final class KotaKuLayout {
   static const double radiusInput = 10;
   static const double minTouchTarget = 48;
   static const double forumMaxWidth = 680;
+  static const double compactMaxWidth = 600;
+  static const double expandedMinWidth = 840;
+  static const double desktopSidebarMinWidth = 1100;
+  static const double contentMaxWidth = 840;
+  static const double wideMaxWidth = 1120;
+  static const double chatMaxWidth = 820;
+  static const double authMaxWidth = 460;
   static const String fontPrimary = 'PlusJakartaSans';
 }
 

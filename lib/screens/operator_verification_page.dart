@@ -152,86 +152,174 @@ class _OperatorVerificationPageState extends State<OperatorVerificationPage> {
             report.photoPath!.isNotEmpty &&
             assignment.evidencePhotoPaths.isNotEmpty;
 
+        final summaryHeaderCard = Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    AssignmentStatusBadge(status: assignment.status),
+                    StatusBadge(status: report.status),
+                    AssignmentPriorityBadge(priority: assignment.priority),
+                    CategoryBadge(category: report.category),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  report.title,
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.location_on_outlined,
+                      size: 16,
+                      color: c.textMuted,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        report.address,
+                        style: TextStyle(
+                          color: c.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+
         return Scaffold(
           appBar: AppBar(title: const Text('Verifikasi Bukti Lapangan')),
           body: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            AssignmentStatusBadge(status: assignment.status),
-                            StatusBadge(status: report.status),
-                            AssignmentPriorityBadge(
-                              priority: assignment.priority,
-                            ),
-                            CategoryBadge(category: report.category),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          report.title,
-                          style: TextStyle(
-                            color: c.textPrimary,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.location_on_outlined,
-                              size: 16,
-                              color: c.textMuted,
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                report.address,
-                                style: TextStyle(
-                                  color: c.textSecondary,
-                                  fontSize: 13,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 900;
+                final horizontalPad = constraints.maxWidth >= 840 ? 24.0 : 16.0;
+                return SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPad,
+                    16,
+                    horizontalPad,
+                    28,
+                  ),
+                  child: Center(
+                    heightFactor: 1.0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1100),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          summaryHeaderCard,
+                          const SizedBox(height: 12),
+                          if (isWide)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  flex: 6,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (canShowBeforeAfter) ...[
+                                        Card(
+                                          clipBehavior: Clip.antiAlias,
+                                          child: BeforeAfterSlider(
+                                            beforePath: report.photoPath!,
+                                            afterPath: assignment
+                                                .evidencePhotoPaths
+                                                .first,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 12),
+                                      ],
+                                      _EvidenceGalleryCard(
+                                        evidencePaths:
+                                            assignment.evidencePhotoPaths,
+                                      ),
+                                    ],
+                                  ),
                                 ),
+                                const SizedBox(width: 20),
+                                Expanded(
+                                  flex: 5,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      _OfficerIdentityAndNotesCard(
+                                        assignment: assignment,
+                                      ),
+                                      if (assignment
+                                          .revisionNote
+                                          .isNotEmpty) ...[
+                                        const SizedBox(height: 12),
+                                        _RevisionHistoryCard(
+                                          note: assignment.revisionNote,
+                                        ),
+                                      ],
+                                      if (!isAwaiting) ...[
+                                        const SizedBox(height: 12),
+                                        _NonAwaitingNoticeCard(
+                                          assignment: assignment,
+                                          report: report,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          else ...[
+                            if (canShowBeforeAfter) ...[
+                              BeforeAfterSlider(
+                                beforePath: report.photoPath!,
+                                afterPath: assignment.evidencePhotoPaths.first,
                               ),
+                              const SizedBox(height: 12),
+                            ],
+                            _EvidenceGalleryCard(
+                              evidencePaths: assignment.evidencePhotoPaths,
                             ),
+                            const SizedBox(height: 12),
+                            _OfficerIdentityAndNotesCard(
+                              assignment: assignment,
+                            ),
+                            if (assignment.revisionNote.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              _RevisionHistoryCard(
+                                note: assignment.revisionNote,
+                              ),
+                            ],
+                            if (!isAwaiting) ...[
+                              const SizedBox(height: 12),
+                              _NonAwaitingNoticeCard(
+                                assignment: assignment,
+                                report: report,
+                              ),
+                            ],
                           ],
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                if (canShowBeforeAfter) ...[
-                  BeforeAfterSlider(
-                    beforePath: report.photoPath!,
-                    afterPath: assignment.evidencePhotoPaths.first,
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                _EvidenceGalleryCard(
-                  evidencePaths: assignment.evidencePhotoPaths,
-                ),
-                const SizedBox(height: 12),
-                _OfficerIdentityAndNotesCard(assignment: assignment),
-                if (assignment.revisionNote.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _RevisionHistoryCard(note: assignment.revisionNote),
-                ],
-                if (!isAwaiting) ...[
-                  const SizedBox(height: 12),
-                  _NonAwaitingNoticeCard(assignment: assignment, report: report),
-                ],
-              ],
+                );
+              },
             ),
           ),
           bottomNavigationBar: isAwaiting
@@ -563,59 +651,94 @@ class _VerificationBottomDock extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  constrainedSuggested
-                      ? 'Petugas melapor kendala. Tetapkan status akhir:'
-                      : 'Keputusan Verifikasi Operator',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: constrainedSuggested ? c.warningFg : c.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 900;
+            final horizontalPad = constraints.maxWidth >= 840 ? 24.0 : 16.0;
+            final headerLabel = Text(
+              constrainedSuggested
+                  ? 'Petugas melapor kendala. Tetapkan status akhir:'
+                  : 'Keputusan Verifikasi Operator',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: constrainedSuggested ? c.warningFg : c.textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            );
+            final approveDoneBtn = FilledButton.icon(
+              key: const ValueKey('operator-verify-done-button'),
+              onPressed: onApproveDone,
+              icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+              label: const Text('Setujui: Selesai'),
+            );
+            final cannotResolveBtn = OutlinedButton.icon(
+              key: const ValueKey('operator-verify-cannot-resolve-button'),
+              onPressed: onApproveCannotResolve,
+              icon: const Icon(Icons.block_rounded, size: 16),
+              label: const Text('Tidak Selesai'),
+            );
+            final revisionBtn = OutlinedButton.icon(
+              key: const ValueKey('operator-request-revision-button'),
+              onPressed: onRequestRevision,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: c.danger,
+                side: BorderSide(color: c.danger.withValues(alpha: 0.5)),
+              ),
+              icon: const Icon(Icons.replay_rounded, size: 16),
+              label: const Text('Minta Revisi'),
+            );
+
+            return ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxHeight),
+              child: SingleChildScrollView(
+                child: Center(
+                  heightFactor: 1.0,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1100),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        horizontalPad,
+                        10,
+                        horizontalPad,
+                        12,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          headerLabel,
+                          const SizedBox(height: 8),
+                          if (isWide)
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              alignment: WrapAlignment.end,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                revisionBtn,
+                                cannotResolveBtn,
+                                approveDoneBtn,
+                              ],
+                            )
+                          else ...[
+                            approveDoneBtn,
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [cannotResolveBtn, revisionBtn],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  key: const ValueKey('operator-verify-done-button'),
-                  onPressed: onApproveDone,
-                  icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-                  label: const Text('Setujui: Selesai'),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      key: const ValueKey('operator-verify-cannot-resolve-button'),
-                      onPressed: onApproveCannotResolve,
-                      icon: const Icon(Icons.block_rounded, size: 16),
-                      label: const Text('Tidak Selesai'),
-                    ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('operator-request-revision-button'),
-                      onPressed: onRequestRevision,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: c.danger,
-                        side: BorderSide(color: c.danger.withValues(alpha: 0.5)),
-                      ),
-                      icon: const Icon(Icons.replay_rounded, size: 16),
-                      label: const Text('Minta Revisi'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
       ),
     );

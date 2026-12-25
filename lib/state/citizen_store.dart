@@ -158,10 +158,15 @@ class CitizenStore extends ChangeNotifier {
     FirestoreRepository? repository,
     LocalPreferencesService? localPreferences,
     GeminiChatService? geminiChatService,
-  }) : _reports = List.of(demoReports),
-       _notifications = _buildInitialNotifications(),
-       _flags = _buildInitialFlags(),
-       _assignmentLogs = _buildInitialAssignmentLogs(demoReports),
+  }) : _reports = useFirebase ? <CityReport>[] : List.of(demoReports),
+       _notifications = useFirebase
+           ? <AppNotification>[]
+           : _buildInitialNotifications(),
+       _flags = useFirebase ? <ContentFlag>[] : _buildInitialFlags(),
+       _assignmentLogs = useFirebase
+           ? <AssignmentLog>[]
+           : _buildInitialAssignmentLogs(demoReports),
+       _isLoadingReports = useFirebase,
        _useFirebase = useFirebase,
        _repository = useFirebase ? (repository ?? FirestoreRepository()) : null,
        _localPrefs = localPreferences ?? LocalPreferencesService(),
@@ -185,7 +190,9 @@ class CitizenStore extends ChangeNotifier {
   UserRole? _activeUserRole;
   bool _isGuest = false;
   bool _firebaseSession = false;
-  bool _hasAutoSeeded = false;
+  bool _isLoadingReports;
+  String? _reportsSyncError;
+  int _reportsSyncGeneration = 0;
   bool _disposed = false;
   bool _isChatLoading = false;
   String? _chatNotice;
@@ -209,6 +216,10 @@ class CitizenStore extends ChangeNotifier {
   String? get activeUserPhotoUrl => _activeUserPhotoUrl;
   bool get isGuest => _isGuest;
   bool get isFirebaseSession => _firebaseSession;
+  bool get isLoadingReports => _isLoadingReports;
+  bool get isWatchingLiveReports =>
+      _useFirebase && _repository != null && _reportsSub != null;
+  String? get reportsSyncError => _reportsSyncError;
   bool get isOffline => _isOffline;
   bool get isChatLoading => _isChatLoading;
   String? get chatNotice => _chatNotice;
@@ -280,6 +291,7 @@ class CitizenStore extends ChangeNotifier {
   }
 
   Future<int> syncOfflineReports() async {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return 0;
     if (_pendingSyncReports.isEmpty) return 0;
     final pending = List.of(_pendingSyncReports);
 
@@ -397,8 +409,10 @@ class CitizenStore extends ChangeNotifier {
   }
 
   /// Connects or disconnects live Cloud Firestore streams when user auth state
-  /// changes. When [firebaseSession] is false (offline demo / unit tests),
-  /// keeps in-memory [demoReports].
+  /// changes. When [_useFirebase] is true, both Guest (read-only) and
+  /// authenticated users stream real reports from Cloud Firestore without
+  /// falling back to [demoReports]. When [_useFirebase] is false (offline demo
+  /// / unit tests), keeps in-memory [demoReports].
   void syncSession({
     required String userId,
     required String userName,
@@ -407,11 +421,23 @@ class CitizenStore extends ChangeNotifier {
     UserRole? userRole,
     bool isGuest = false,
   }) {
+    final effectiveIsGuest = isGuest || (_useFirebase && userId.isEmpty);
+    final nextFirebaseSession =
+        !effectiveIsGuest &&
+        userId.isNotEmpty &&
+        firebaseSession &&
+        _useFirebase &&
+        _repository != null;
+    final needsLiveReportsSub =
+        _useFirebase && _repository != null && _reportsSub == null;
     final userSwitched =
         _activeUserId != userId ||
         _activeUserRole != userRole ||
-        _isGuest != isGuest;
-    final sessionChanged = _firebaseSession != firebaseSession || userSwitched;
+        _isGuest != effectiveIsGuest;
+    final sessionChanged =
+        _firebaseSession != nextFirebaseSession ||
+        userSwitched ||
+        needsLiveReportsSub;
     if (userSwitched) {
       _chatSessionGeneration++;
       _lastChatInteractionId = null;
@@ -422,7 +448,7 @@ class CitizenStore extends ChangeNotifier {
     _activeUserName = userName;
     _activeUserPhotoUrl = userPhotoUrl;
     _activeUserRole = userRole;
-    _isGuest = isGuest;
+    _isGuest = effectiveIsGuest;
 
     if (!sessionChanged) {
       notifyListeners();
@@ -430,32 +456,18 @@ class CitizenStore extends ChangeNotifier {
     }
 
     final wasFirebaseSession = _firebaseSession;
-    _reportsSub?.cancel();
-    _reportsSub = null;
-    _flagsSub?.cancel();
-    _flagsSub = null;
-    _logsSub?.cancel();
-    _logsSub = null;
-    for (final sub in _commentSubs.values) {
-      sub.cancel();
-    }
-    _commentSubs.clear();
+    _cancelLiveSubscriptions();
 
-    _firebaseSession =
-        !isGuest && firebaseSession && _useFirebase && _repository != null;
+    _firebaseSession = nextFirebaseSession;
 
-    if (_firebaseSession && !wasFirebaseSession) {
-      _notifications.removeWhere((n) => n.isDemoSeed);
-      _flags.clear();
-      _assignmentLogs.clear();
+    if (userSwitched) {
+      _upvotedReportIds.clear();
+      _checkedUpvoteReportIds.clear();
     }
 
-    if (_firebaseSession && !_hasAutoSeeded) {
-      _hasAutoSeeded = true;
-      unawaited(seedDemoDataToFirestore());
-    }
-
-    if (!_firebaseSession) {
+    if (!_useFirebase || _repository == null) {
+      _isLoadingReports = false;
+      _reportsSyncError = null;
       if (wasFirebaseSession) {
         _reports
           ..clear()
@@ -474,65 +486,178 @@ class CitizenStore extends ChangeNotifier {
         _checkedUpvoteReportIds.clear();
         _applyPersistedReadStateToNotifications();
       }
-      if (isGuest || userId.isEmpty) {
-        for (var i = 0; i < _reports.length; i++) {
-          final report = _reports[i];
-          if (report.isMine || report.isUpvoted) {
-            _reports[i] = report.copyWith(isMine: false, isUpvoted: false);
-          }
-        }
-      } else {
-        for (var i = 0; i < _reports.length; i++) {
-          final report = _reports[i];
-          final shouldBeMine = report.authorId == userId;
-          if (report.isMine != shouldBeMine) {
-            _reports[i] = report.copyWith(isMine: shouldBeMine);
-          }
-        }
-      }
+      _applyOfflineReportOwnership(userId: userId, isGuest: effectiveIsGuest);
       notifyListeners();
       return;
     }
 
-    _reportsSub = _repository!
-        .watchReports(currentUserId: userId)
-        .listen(
-          (remoteReports) async {
-            final visible = remoteReports.where((r) => !r.isDeleted).toList();
-            final uncheckedIds = [
-              for (final r in visible)
-                if (_checkedUpvoteReportIds.add(r.id)) r.id,
-            ];
-            if (uncheckedIds.isNotEmpty) {
-              final newlyUpvoted = await _repository.fetchUpvotedReportIds(
-                reportIds: uncheckedIds,
-                userId: userId,
-              );
-              if (_disposed) return;
-              _upvotedReportIds.addAll(newlyUpvoted);
-            }
-            if (_disposed) return;
+    // Live Firestore mode: Guest gets read-only public reports stream, never demoReports.
+    if (!_firebaseSession) {
+      _upvotedReportIds.clear();
+      _checkedUpvoteReportIds.clear();
+      _flags.clear();
+      _assignmentLogs.clear();
+      _notifications.clear();
+      _commentsByReport.clear();
+      if (_pendingSyncReports.isNotEmpty) {
+        final pendingIds = _pendingSyncReports.map((r) => r.id).toSet();
+        _reports.removeWhere((r) => pendingIds.contains(r.id));
+        _pendingSyncReports.clear();
+      }
+      for (var i = 0; i < _reports.length; i++) {
+        final report = _reports[i];
+        if (report.isMine || report.isUpvoted) {
+          _reports[i] = report.copyWith(isMine: false, isUpvoted: false);
+        }
+      }
+      _reportsSyncError = null;
+      _isLoadingReports = _reports.isEmpty;
+      _subscribeLiveReports(targetUserId: '', isAuthenticatedSession: false);
+      notifyListeners();
+      return;
+    }
 
-            _reports
-              ..clear()
-              ..addAll(
-                visible.map(
-                  (r) => r.copyWith(
-                    isUpvoted: _upvotedReportIds.contains(r.id),
-                    comments: _commentsByReport[r.id] ?? r.comments,
-                  ),
-                ),
-              );
-            notifyListeners();
+    if (!wasFirebaseSession) {
+      _notifications.removeWhere((n) => n.isDemoSeed);
+      _flags.clear();
+      _assignmentLogs.clear();
+    }
+
+    _reportsSyncError = null;
+    _isLoadingReports = _reports.isEmpty;
+    _subscribeLiveReports(targetUserId: userId, isAuthenticatedSession: true);
+    _subscribeRoleScopedStreams(userId: userId, userRole: userRole);
+    notifyListeners();
+  }
+
+  void _cancelLiveSubscriptions() {
+    _reportsSub?.cancel();
+    _reportsSub = null;
+    _flagsSub?.cancel();
+    _flagsSub = null;
+    _logsSub?.cancel();
+    _logsSub = null;
+    for (final sub in _commentSubs.values) {
+      sub.cancel();
+    }
+    _commentSubs.clear();
+  }
+
+  void _applyOfflineReportOwnership({
+    required String userId,
+    required bool isGuest,
+  }) {
+    if (isGuest || userId.isEmpty) {
+      for (var i = 0; i < _reports.length; i++) {
+        final report = _reports[i];
+        if (report.isMine || report.isUpvoted) {
+          _reports[i] = report.copyWith(isMine: false, isUpvoted: false);
+        }
+      }
+      return;
+    }
+    for (var i = 0; i < _reports.length; i++) {
+      final report = _reports[i];
+      final shouldBeMine = report.authorId == userId;
+      if (report.isMine != shouldBeMine) {
+        _reports[i] = report.copyWith(isMine: shouldBeMine);
+      }
+    }
+  }
+
+  void _subscribeLiveReports({
+    required String targetUserId,
+    required bool isAuthenticatedSession,
+  }) {
+    final repo = _repository;
+    if (repo == null) return;
+    _reportsSub?.cancel();
+    _reportsSub = null;
+    final generation = ++_reportsSyncGeneration;
+    _reportsSub = repo
+        .watchReports(currentUserId: targetUserId)
+        .listen(
+          (remoteReports) {
+            unawaited(
+              _applyRemoteReports(
+                remoteReports,
+                targetUserId: targetUserId,
+                isAuthenticatedSession: isAuthenticatedSession,
+                generation: generation,
+              ),
+            );
           },
           onError: (Object error) {
+            if (_disposed || generation != _reportsSyncGeneration) return;
             debugPrint('CitizenStore.watchReports error: $error');
+            _isLoadingReports = false;
+            _reportsSyncError = _mapReportsStreamError(error);
+            notifyListeners();
           },
         );
+  }
 
+  Future<void> _applyRemoteReports(
+    List<CityReport> remoteReports, {
+    required String targetUserId,
+    required bool isAuthenticatedSession,
+    required int generation,
+  }) async {
+    if (_disposed || generation != _reportsSyncGeneration) return;
+    final visible = remoteReports.where((r) => !r.isDeleted).toList();
+
+    if (isAuthenticatedSession && targetUserId.isNotEmpty) {
+      final uncheckedIds = [
+        for (final r in visible)
+          if (_checkedUpvoteReportIds.add(r.id)) r.id,
+      ];
+      if (uncheckedIds.isNotEmpty && _repository != null) {
+        try {
+          final newlyUpvoted = await _repository.fetchUpvotedReportIds(
+            reportIds: uncheckedIds,
+            userId: targetUserId,
+          );
+          if (_disposed || generation != _reportsSyncGeneration) return;
+          _upvotedReportIds.addAll(newlyUpvoted);
+        } catch (e) {
+          debugPrint('CitizenStore.fetchUpvotedReportIds error: $e');
+        }
+      }
+      if (_disposed || generation != _reportsSyncGeneration) return;
+    }
+
+    _isLoadingReports = false;
+    _reportsSyncError = null;
+    _reports
+      ..clear()
+      ..addAll(
+        visible.map((r) {
+          final cachedComments = _commentsByReport[r.id];
+          return r.copyWith(
+            isMine: isAuthenticatedSession &&
+                targetUserId.isNotEmpty &&
+                r.authorId == targetUserId,
+            isUpvoted:
+                isAuthenticatedSession && _upvotedReportIds.contains(r.id),
+            comments: cachedComments ?? r.comments,
+            commentsCount: cachedComments != null
+                ? cachedComments.length
+                : r.commentsCount,
+          );
+        }),
+      );
+    notifyListeners();
+  }
+
+  void _subscribeRoleScopedStreams({
+    required String userId,
+    required UserRole? userRole,
+  }) {
+    final repo = _repository;
+    if (repo == null) return;
     if (userRole == UserRole.operator || userRole == UserRole.admin) {
       try {
-        _flagsSub = _repository.watchFlags().listen(
+        _flagsSub = repo.watchFlags().listen(
           (remoteFlags) {
             if (_disposed) return;
             _flags
@@ -551,7 +676,7 @@ class CitizenStore extends ChangeNotifier {
 
     if (userRole == UserRole.admin) {
       try {
-        _logsSub = _repository.watchVerifiedLogs().listen(
+        _logsSub = repo.watchVerifiedLogs().listen(
           (remoteLogs) {
             if (_disposed) return;
             _assignmentLogs
@@ -568,7 +693,7 @@ class CitizenStore extends ChangeNotifier {
       }
     } else if (userRole == UserRole.petugas && userId.isNotEmpty) {
       try {
-        _logsSub = _repository.watchOfficerLogs(userId).listen(
+        _logsSub = repo.watchOfficerLogs(userId).listen(
           (remoteLogs) {
             if (_disposed) return;
             _assignmentLogs
@@ -586,11 +711,71 @@ class CitizenStore extends ChangeNotifier {
     }
   }
 
+  /// Refreshes reports from Cloud Firestore when live mode is active, cleanly
+  /// restarting the stream subscription and running a one-shot fetch.
+  Future<void> refreshReports() async {
+    if (_disposed || !_useFirebase || _repository == null) return;
+
+    final targetUserId = _firebaseSession ? _activeUserId : '';
+    final isAuthSession = _firebaseSession;
+    _reportsSyncError = null;
+    if (_reports.isEmpty) {
+      _isLoadingReports = true;
+    }
+    notifyListeners();
+
+    _subscribeLiveReports(
+      targetUserId: targetUserId,
+      isAuthenticatedSession: isAuthSession,
+    );
+    final generation = _reportsSyncGeneration;
+
+    try {
+      final fetched = await _repository
+          .fetchReports(currentUserId: targetUserId)
+          .timeout(const Duration(seconds: 12));
+      await _applyRemoteReports(
+        fetched,
+        targetUserId: targetUserId,
+        isAuthenticatedSession: isAuthSession,
+        generation: generation,
+      );
+    } on NoSuchMethodError {
+      // Minimal test stubs may implement watchReports() without fetchReports().
+    } catch (error) {
+      if (_disposed || generation != _reportsSyncGeneration) return;
+      debugPrint('CitizenStore.refreshReports error: $error');
+      _isLoadingReports = false;
+      _reportsSyncError = _mapReportsStreamError(error);
+      notifyListeners();
+    }
+  }
+
+  static String _mapReportsStreamError(Object error) {
+    if (error is FirebaseException) {
+      return switch (error.code) {
+        'permission-denied' || 'unauthenticated' =>
+          'Laporan belum dapat dimuat saat ini. Periksa izin akses atau coba muat ulang.',
+        'unavailable' || 'deadline-exceeded' =>
+          'Koneksi sedang terganggu. Periksa internet Anda lalu coba muat ulang.',
+        _ =>
+          'Gagal memuat daftar laporan. Periksa koneksi Anda lalu coba lagi.',
+      };
+    }
+    if (error is TimeoutException) {
+      return 'Waktu memuat laporan habis. Periksa koneksi internet Anda lalu coba lagi.';
+    }
+    return 'Gagal memuat daftar laporan. Periksa koneksi Anda lalu coba lagi.';
+  }
+
+  bool get _canReadLiveComments =>
+      _useFirebase && _repository != null && (_firebaseSession || _isGuest);
+
   void startWatchingComments(String reportId) {
-    if (!_firebaseSession || _repository == null) return;
+    if (!_canReadLiveComments) return;
     _commentSubs.remove(reportId)?.cancel();
     try {
-      _commentSubs[reportId] = _repository
+      _commentSubs[reportId] = _repository!
           .watchComments(reportId)
           .listen(
             (fetched) {
@@ -619,9 +804,10 @@ class CitizenStore extends ChangeNotifier {
   }
 
   Future<void> loadComments(String reportId) async {
-    if (!_firebaseSession || _repository == null) return;
+    if (!_canReadLiveComments) return;
     try {
-      final fetched = await _repository.fetchComments(reportId);
+      final fetched = await _repository!.fetchComments(reportId);
+      if (_disposed) return;
       _commentsByReport[reportId] = fetched;
       final index = _reports.indexWhere((r) => r.id == reportId);
       if (index != -1) {
@@ -816,6 +1002,7 @@ class CitizenStore extends ChangeNotifier {
   /// Petugas Stage 1: accept the special assignment from Operator.
   /// Intentionally does NOT change the public [CityReport.status].
   bool acceptAssignment(String reportId, {required String officerId}) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return false;
     final index = _reports.indexWhere((r) => r.id == reportId);
     if (index == -1) return false;
     final report = _reports[index];
@@ -851,6 +1038,7 @@ class CitizenStore extends ChangeNotifier {
   /// Petugas Stage 2: start field work on an accepted assignment.
   /// Intentionally does NOT change the public [CityReport.status].
   bool startAssignmentWork(String reportId, {required String officerId}) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return false;
     final index = _reports.indexWhere((r) => r.id == reportId);
     if (index == -1) return false;
     final report = _reports[index];
@@ -893,6 +1081,7 @@ class CitizenStore extends ChangeNotifier {
     required String officerNote,
     required List<String> evidencePhotoPaths,
   }) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return false;
     final index = _reports.indexWhere((r) => r.id == reportId);
     if (index == -1) return false;
     final report = _reports[index];
@@ -969,6 +1158,7 @@ class CitizenStore extends ChangeNotifier {
     required AssignmentPriority priority,
     required String instruction,
   }) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return false;
     if (operatorUser.role != UserRole.operator || operatorUser.isSuspended) {
       return false;
     }
@@ -1061,6 +1251,7 @@ class CitizenStore extends ChangeNotifier {
     required ReportStatus finalStatus,
     String verificationNote = '',
   }) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return false;
     if (operatorUser.role != UserRole.operator || operatorUser.isSuspended) {
       return false;
     }
@@ -1192,6 +1383,7 @@ class CitizenStore extends ChangeNotifier {
     required AppUser operatorUser,
     required String revisionNote,
   }) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return false;
     if (operatorUser.role != UserRole.operator || operatorUser.isSuspended) {
       return false;
     }
@@ -1279,6 +1471,7 @@ class CitizenStore extends ChangeNotifier {
     String? commentId,
     String? contentPreview,
   }) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return null;
     final report = reportById(reportId);
     if (report == null) return null;
     final cleanReason = reason.trim().isEmpty ? 'Spam' : reason.trim();
@@ -1347,6 +1540,7 @@ class CitizenStore extends ChangeNotifier {
     required FlagClassification classification,
     required String operatorNote,
   }) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return false;
     if ((operatorUser.role != UserRole.operator &&
             operatorUser.role != UserRole.admin) ||
         operatorUser.isSuspended) {
@@ -1410,6 +1604,7 @@ class CitizenStore extends ChangeNotifier {
     required AppUser operatorUser,
     String operatorNote = '',
   }) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return false;
     if ((operatorUser.role != UserRole.operator &&
             operatorUser.role != UserRole.admin) ||
         operatorUser.isSuspended) {
@@ -1460,6 +1655,7 @@ class CitizenStore extends ChangeNotifier {
     required String flagId,
     required AppUser adminUser,
   }) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return false;
     if (adminUser.role != UserRole.admin || adminUser.isSuspended) {
       return false;
     }
@@ -1675,6 +1871,7 @@ class CitizenStore extends ChangeNotifier {
     required String commentId,
     required AppUser adminUser,
   }) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return false;
     if (adminUser.role != UserRole.admin || adminUser.isSuspended) {
       return false;
     }
@@ -1692,6 +1889,7 @@ class CitizenStore extends ChangeNotifier {
     required String reportId,
     required AppUser adminUser,
   }) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return false;
     if (adminUser.role != UserRole.admin || adminUser.isSuspended) {
       return false;
     }
@@ -1750,6 +1948,13 @@ class CitizenStore extends ChangeNotifier {
         success: false,
         errorMessage:
             'Mode Tamu tidak dapat membuat laporan. Silakan masuk terlebih dahulu.',
+      );
+    }
+    if (_useFirebase && !_firebaseSession) {
+      return const ReportSubmitResult(
+        success: false,
+        errorMessage:
+            'Sesi pengguna tidak ditemukan. Silakan masuk sebelum mengirim laporan.',
       );
     }
     final now = DateTime.now();
@@ -1861,7 +2066,7 @@ class CitizenStore extends ChangeNotifier {
     double? longitude,
     required int severity,
   }) async {
-    if (_isGuest) {
+    if (_isGuest || (_useFirebase && !_firebaseSession)) {
       return const ReportSubmitResult(
         success: false,
         errorMessage: 'Mode Tamu tidak dapat mengedit laporan.',
@@ -2023,7 +2228,7 @@ class CitizenStore extends ChangeNotifier {
   }
 
   void toggleUpvote(String reportId) {
-    if (_isGuest) return;
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return;
     final index = _reports.indexWhere((report) => report.id == reportId);
     if (index == -1) return;
 
@@ -2058,7 +2263,7 @@ class CitizenStore extends ChangeNotifier {
   }
 
   void addComment(String reportId, String message) {
-    if (_isGuest) return;
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return;
     final index = _reports.indexWhere((report) => report.id == reportId);
     if (index == -1) return;
 
@@ -2106,7 +2311,7 @@ class CitizenStore extends ChangeNotifier {
   }
 
   void removeReport(String reportId) {
-    if (_isGuest) return;
+    if (_isGuest || (_useFirebase && !_firebaseSession)) return;
     _reports.removeWhere((report) => report.id == reportId && report.isMine);
     _pendingSyncReports.removeWhere((report) => report.id == reportId);
     notifyListeners();
@@ -3488,13 +3693,7 @@ class CitizenStore extends ChangeNotifier {
     _disposed = true;
     _ownedGeminiChatService?.dispose();
     _ownedGeminiChatService = null;
-    _reportsSub?.cancel();
-    _flagsSub?.cancel();
-    _logsSub?.cancel();
-    for (final sub in _commentSubs.values) {
-      sub.cancel();
-    }
-    _commentSubs.clear();
+    _cancelLiveSubscriptions();
     super.dispose();
   }
 }

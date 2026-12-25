@@ -8,7 +8,7 @@ service cloud.firestore {
     //
     // Collection: users
     // Document ID: {userId} (matches Firebase Auth UID)
-    // Fields (contains PII - owner-only or admin read):
+    // Fields (contains PII - owner, operator, or admin read; zero guest access):
     //   - id: string (required, immutable, == userId)
     //   - name: string (required, 2..60 chars)
     //   - email: string (required, immutable for non-admin, valid email <= 120 chars)
@@ -21,7 +21,7 @@ service cloud.firestore {
     //   - createdAt: timestamp (required, immutable)
     //   - updatedAt: timestamp (required)
     //
-    // Collection: reports
+    // Collection: reports (public civic forum read; strictly authenticated/role-gated writes)
     // Document ID: {reportId}
     // Fields:
     //   - id: string (required, immutable, == reportId)
@@ -47,7 +47,7 @@ service cloud.firestore {
     //   - updatedAt: timestamp (required)
     //   - assignment: map (optional, created/verified by Operator, progressed by assigned Petugas)
     //
-    // Subcollection: reports/{reportId}/comments/{commentId}
+    // Subcollection: reports/{reportId}/comments/{commentId} (public read when parent report exists; authenticated/admin writes)
     //   - id: string (required, == commentId)
     //   - authorId: string (required, immutable, == request.auth.uid)
     //   - authorName: string (required, immutable, 1..60 chars)
@@ -707,14 +707,23 @@ service cloud.firestore {
     // ===============================================================
 
     match /users/{userId} {
-      // Readable by any authenticated user.
-      allow read: if isAuthenticated();
+      // Protect PII (email, suspendedReason): readable only by the owner,
+      // an active Operator (needs officer directory), or an active Admin.
+      // Zero unauthenticated/Guest access.
+      allow read: if isOwner(userId) || isOperator() || isAdmin();
 
-      // Creation allowed for self-profile or Admin.
+      // Self-registration is locked to role == 'warga', non-suspended, and zero
+      // points/badges so users cannot self-escalate to admin/operator/petugas.
+      // Only an existing Admin can create privileged accounts.
       allow create: if isAuthenticated() &&
         isValidUser(request.resource.data, userId) &&
         (
-          isOwner(userId) ||
+          (isOwner(userId) &&
+            request.resource.data.role == 'warga' &&
+            request.resource.data.isSuspended == false &&
+            (!('suspendedReason' in request.resource.data) || request.resource.data.suspendedReason == null) &&
+            request.resource.data.points == 0 &&
+            request.resource.data.badgesCount == 0) ||
           isAdmin()
         );
 
@@ -741,7 +750,9 @@ service cloud.firestore {
     }
 
     match /reports/{reportId} {
-      allow read: if isAuthenticated();
+      // Public civic forum read so unauthenticated Guests and signed-in users
+      // can run watchReports() and view public reports without dummy fallback.
+      allow read: if true;
 
       allow create: if isAuthenticated() &&
         isValidReportDoc(request.resource.data, reportId) &&
@@ -768,8 +779,12 @@ service cloud.firestore {
           resource.data.commentsCount == 0);
 
       match /comments/{commentId} {
-        allow read: if isActiveUser() &&
-          exists(/databases/$(database)/documents/reports/$(reportId));
+        // Public read for comments belonging to an existing report document.
+        // Because reportId is bound in single-report subcollection queries
+        // (watchComments / fetchComments), exists(...) evaluates cleanly once
+        // per query for both Guests and authenticated users while blocking
+        // reads on orphaned subcollections.
+        allow read: if exists(/databases/$(database)/documents/reports/$(reportId));
 
         allow create: if isActiveUser() &&
           exists(/databases/$(database)/documents/reports/$(reportId)) &&
@@ -783,6 +798,7 @@ service cloud.firestore {
 
       match /upvotes/{uid} {
         allow read: if isActiveUser() &&
+          (isOwner(uid) || isAdmin()) &&
           exists(/databases/$(database)/documents/reports/$(reportId));
 
         allow create: if isActiveUser() &&
